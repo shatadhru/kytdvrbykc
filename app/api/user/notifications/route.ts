@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
 import { getServerSession } from "@delmaredigital/payload-better-auth"
+import cache from "@/payload/lib/cache"
 import {
   getBroadcastHistory,
   markNotificationAsRead,
@@ -9,6 +10,24 @@ import {
   dismissNotificationForUser,
   dismissAllNotificationsForUser,
 } from "@/utils/notifications/storage"
+
+async function getUserNotifState(email: string): Promise<{ dismissed: Set<string>; read: Set<string> }> {
+  if (!email) return { dismissed: new Set(), read: new Set() }
+  const [dRaw, rRaw] = await Promise.all([
+    cache.get(`notif:dismissed:${email}`).catch(() => null),
+    cache.get(`notif:read:${email}`).catch(() => null),
+  ])
+  return {
+    dismissed: new Set(Array.isArray(dRaw) ? dRaw.map(String) : []),
+    read: new Set(Array.isArray(rRaw) ? rRaw.map(String) : []),
+  }
+}
+
+async function addUserNotifIds(key: string, ids: string[]) {
+  const existing = (await cache.get(key).catch(() => null)) as string[] | null
+  const merged = Array.from(new Set([...(Array.isArray(existing) ? existing : []), ...ids])).slice(-200)
+  await cache.set(key, merged, 60 * 60 * 24 * 90).catch(() => {})
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,10 +39,13 @@ export async function GET(req: NextRequest) {
     const role = ((session?.user as { role?: string })?.role || "user").toLowerCase()
 
     const allBroadcasts = getBroadcastHistory()
+    const { dismissed, read } = await getUserNotifState(email)
 
     // Filter only in_app notifications and exclude those deleted/dismissed by this user
     const inAppBroadcasts = allBroadcasts.filter(
-      (b) => b.channels?.includes("in_app") && (!email || !b.deletedBy?.includes(email))
+      (b) =>
+        b.channels?.includes("in_app") &&
+        (!email || (!b.deletedBy?.includes(email) && !dismissed.has(String(b.id))))
     )
 
     // If email is provided, filter specifically for this user; otherwise return public/all broadcasts
@@ -56,7 +78,7 @@ export async function GET(req: NextRequest) {
         actionText: b.actionText,
         imageUrl: b.imageUrl,
         sentAt: b.sentAt,
-        isRead: email ? b.readBy?.includes(email) ?? false : false,
+        isRead: email ? (b.readBy?.includes(email) || read.has(String(b.id))) : false,
       }))
 
     const unreadCount = userNotifications.filter((n) => !n.isRead).length
@@ -94,21 +116,25 @@ export async function POST(req: NextRequest) {
 
     if (action === "mark_read" && id) {
       markNotificationAsRead(id, email)
+      await addUserNotifIds(`notif:read:${email}`, [String(id)])
       return NextResponse.json({ success: true, message: "Marked notification as read" })
     }
 
     if (action === "mark_all_read") {
       markAllNotificationsAsRead(email)
+      await addUserNotifIds(`notif:read:${email}`, getBroadcastHistory().map((b) => String(b.id)))
       return NextResponse.json({ success: true, message: "Marked all notifications as read" })
     }
 
     if ((action === "delete" || action === "dismiss") && id) {
       dismissNotificationForUser(id, email)
+      await addUserNotifIds(`notif:dismissed:${email}`, [String(id)])
       return NextResponse.json({ success: true, message: "Notification removed" })
     }
 
     if (action === "delete_all" || action === "clear_all") {
       dismissAllNotificationsForUser(email)
+      await addUserNotifIds(`notif:dismissed:${email}`, getBroadcastHistory().map((b) => String(b.id)))
       return NextResponse.json({ success: true, message: "All notifications cleared" })
     }
 
@@ -141,10 +167,12 @@ export async function DELETE(req: NextRequest) {
 
     if (id) {
       dismissNotificationForUser(id, email)
+      await addUserNotifIds(`notif:dismissed:${email}`, [String(id)])
       return NextResponse.json({ success: true, message: "Notification deleted successfully." })
     }
 
     dismissAllNotificationsForUser(email)
+    await addUserNotifIds(`notif:dismissed:${email}`, getBroadcastHistory().map((b) => String(b.id)))
     return NextResponse.json({ success: true, message: "All notifications cleared successfully." })
   } catch (error: any) {
     console.error("DELETE /api/user/notifications error:", error)

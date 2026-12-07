@@ -6,9 +6,9 @@ export interface BroadcastRecord {
   title: string
   message: string
   priority: "info" | "announcement" | "security" | "urgent"
-  target: "all" | "specific" | "role" | "bulk"
+  target: "all" | "specific" | "role" | "bulk" | "course"
   targetValue?: string
-  channels: ("in_app" | "email")[]
+  channels: ("in_app" | "email" | "sms")[]
   recipientCount: number
   status: "delivered" | "partial" | "failed"
   actionUrl?: string
@@ -20,7 +20,7 @@ export interface BroadcastRecord {
   deletedBy?: string[]
 }
 
-const DATA_DIR = path.join(process.cwd(), "payload", "data", "notifications")
+const DATA_DIR = path.join(process.cwd(), "data", "notifications")
 const BROADCAST_FILE = path.join(DATA_DIR, "broadcasts.json")
 
 // In-memory fallback if fs fails

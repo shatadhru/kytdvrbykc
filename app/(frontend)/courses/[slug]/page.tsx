@@ -16,19 +16,28 @@ import { extractCleanId } from '@/utils/extractId'
 import { checkUserEnrollment } from '@/utils/enrollment'
 import { SiteConfig, getPageTitle } from '@/config/site'
 import { getQuranVerseById } from '@/payload/data/quranVerses'
+import { getRoutinesForCourseIds } from '@/payload/lib/routines'
 
 interface Props {
   params: Promise<{ slug: string }>
   searchParams?: Promise<{ view?: string; learn?: string }>
 }
 
-async function getCourse(slug: string) {
+async function getCourse(rawSlug: string) {
+  let decodedSlug = rawSlug
+  try {
+    decodedSlug = decodeURIComponent(rawSlug)
+  } catch {
+    decodedSlug = rawSlug
+  }
+  const slugCandidates = Array.from(new Set([rawSlug, decodedSlug].filter(Boolean)))
+
   const payload = await getPayload({ config })
   const result = await payload.find({
     collection: 'products',
     where: {
       and: [
-        { slug: { equals: slug } },
+        { slug: { in: slugCandidates } },
         { _status: { equals: 'published' } },
       ],
     },
@@ -39,9 +48,14 @@ async function getCourse(slug: string) {
       title: true,
       slug: true,
       description: true,
+      overviewContent: true,
+      materialLinks: true,
+      archiveCourses: true,
       thumbnail: true,
+      thumbnailUrl: true,
       introductoryVideo: true,
       priceInBDT: true,
+      originalPriceInBDT: true,
       teachers: true,
       coordinators: true,
       categories: true,
@@ -362,11 +376,43 @@ export default async function CoursePage({ params, searchParams }: Props) {
     ? encryptVideoUrl(course.introductoryVideo, { expiresInMs: 4 * 60 * 60 * 1000 })
     : undefined
 
+  const safeMaterialLinks = Array.isArray((course as any).materialLinks)
+    ? (course as any).materialLinks.map((m: any) => ({
+        id: m.id ? String(m.id) : undefined,
+        label: String(m.label || 'ম্যাটেরিয়াল'),
+        requiresEnrollment: m.requiresEnrollment !== false,
+        url: isEnrolled || m.requiresEnrollment === false ? m.url : undefined,
+        locked: !isEnrolled && m.requiresEnrollment !== false,
+      }))
+    : []
+
+  const safeArchiveCourses = Array.isArray((course as any).archiveCourses)
+    ? (course as any).archiveCourses
+        .filter((a: any) => a && typeof a === 'object')
+        .map((a: any) => ({
+          id: String(a.id),
+          title: String(a.title || 'আর্কাইভ কোর্স'),
+          slug: String(a.slug || ''),
+          lessonsCount: Array.isArray(a.lessons) ? a.lessons.length : 0,
+        }))
+    : []
+
+  const payloadForRoutines = await getPayload({ config })
+  const courseRoutines = await getRoutinesForCourseIds(
+    payloadForRoutines,
+    [String(course.id)],
+    { onlyActive: true }
+  ).catch(() => [])
+
   const safeCourse = {
     ...course,
     introductoryVideo: safeIntroductoryVideo,
     lessons: safeLessons,
     subjects: courseSubjects,
+    overviewContent: (course as any).overviewContent || '',
+    materialLinks: safeMaterialLinks,
+    archiveCourses: safeArchiveCourses,
+    routines: courseRoutines,
   }
 
   const courseItem: ClassroomCourseItem = {
@@ -381,7 +427,10 @@ export default async function CoursePage({ params, searchParams }: Props) {
   // - Enrolled students default to ClassroomView (full player & playlist & progress).
   // - Non-enrolled visitors who explicitly requested '?learn=1' enter trial ClassroomView.
   // - Explicit '?view=details' or non-enrolled visitors see CourseDetailView (overview, syllabus, pricing, AddToCart).
-  const showClassroom = (isEnrolled && query.view !== 'details') || query.learn === '1'
+  const showClassroom =
+    (isEnrolled && query.view !== 'details') ||
+    query.learn === '1' ||
+    query.learn === 'true'
 
   return (
     <>

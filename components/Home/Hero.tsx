@@ -1,14 +1,16 @@
 
 import GhostFibers from './GhostFibers'
 import { Pattern } from './c-carousel-5'
+import { HeroActions } from './HeroActions'
 import { Button } from '@/components/ui/button'
-import { ArrowRight, PlayCircle } from 'lucide-react'
-import { AnimatedBadge } from '@/components/shadcn-space/badge/badge-08'
-import Link from 'next/link'
+
+const WHATSAPP_SUPPORT_URL =
+  'https://wa.me/8801883961956?text=' +
+  encodeURIComponent('আসসালামু আলাইকুম! আমি ইউনিক টিচিং মেথডের কোর্স সম্পর্কে জানতে চাই।')
 
 function Hero() {
   return (
-    <section className="relative h-[680px] overflow-hidden sm:h-[750px]">
+    <section className="relative h-[680px] overflow-hidden sm:h-[800px]">
       {/* Background */}
       <div className="absolute inset-0">
         <GhostFibers
@@ -45,8 +47,18 @@ function Hero() {
       {/* Content */}
       <div className="absolute inset-0 z-10 flex items-center justify-center px-5 sm:px-6">
         <div className="mx-auto max-w-4xl text-center">
-          <div className="mb-3">
-            <AnimatedBadge label="এস এস সি - ২০২৮ ব্যাচ ভর্তি চলছে" />
+          <div className="mb-4 flex justify-center">
+            <div className="relative inline-flex items-center gap-2 overflow-hidden rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-semibold tracking-wide text-white backdrop-blur-md shadow-sm transition-colors hover:bg-white/15">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent animate-[shimmer_3.4s_infinite] motion-reduce:animate-none"
+              />
+              <span className="relative flex size-2 items-center justify-center">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
+              </span>
+              <span className="relative z-10">Assure Your A+ Here</span>
+            </div>
           </div>
 
           <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
@@ -73,28 +85,23 @@ function Hero() {
             <Pattern />
           </div>
 
-          <div className="mt-5 flex flex-wrap justify-center gap-3 sm:gap-4">
-            <Button
-              asChild
-              size="lg"
-              className="h-11 sm:h-12 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs sm:text-sm border-b-4 border-b-red-800 active:translate-y-0.5 shadow-lg shadow-red-950/60 hover:shadow-red-600/30 transition-all px-6 cursor-pointer"
-            >
-              <Link href="/courses" className="flex items-center gap-2">
-                <span>প্রিমিয়াম কোর্স সমূহ</span>
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
+          <HeroActions />
 
+          <div className="mt-4 flex justify-center">
             <Button
               asChild
-              variant="outline"
-              size="lg"
-              className="h-11 sm:h-12 rounded-xl border-2 border-red-500/70 bg-red-950/20 hover:bg-red-600 hover:border-red-600 hover:text-white text-red-100 font-semibold text-xs sm:text-sm shadow-sm backdrop-blur-md transition-all px-5 cursor-pointer"
+              variant="link"
+              size="sm"
+              className="h-auto py-1.5 px-3 text-xs sm:text-sm font-semibold text-white hover:text-white/85 hover:no-underline transition-colors"
             >
-              <Link href="/courses" className="flex items-center gap-2">
-                <PlayCircle className="size-4 text-red-400" />
-                <span>কোর্সে ভর্তি প্রক্রিয়া</span>
-              </Link>
+              <a
+                href={WHATSAPP_SUPPORT_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-white/40 underline-offset-4 hover:decoration-white"
+              >
+                সরাসরি WhatsApp সাপোর্ট
+              </a>
             </Button>
           </div>
         </div>

@@ -48,6 +48,12 @@ export async function GET(
           { status: 401 },
         )
       }
+      if ((session.user as { isBanned?: boolean }).isBanned) {
+        return NextResponse.json(
+          { success: false, error: 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।' },
+          { status: 403 },
+        )
+      }
       userId = session.user.id
 
       // Check enrollment in enrollments collection (with fallback to paid orders)

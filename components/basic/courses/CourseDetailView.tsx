@@ -21,7 +21,16 @@ import {
   Download,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
+  Archive,
+  Calendar,
 } from 'lucide-react'
+import {
+  CLASS_TYPE_LABELS,
+  formatBanglaDate,
+  type CourseRoutineDTO,
+} from '@/payload/lib/routines'
+import { SafeCourseContent } from './SafeCourseContent'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -30,6 +39,7 @@ import CourseVideoPlayer from '@/components/basic/video/CourseVideoPlayer'
 import { extractCloudinarySecureUrl } from '@/utils/cloudinary'
 import { CourseReviewsSection } from './CourseReviewsSection'
 import { getDownloadUrl } from '@/payload/utils/download'
+import { trackCourseView } from '@/lib/analytics/track'
 
 export interface CourseDetailViewProps {
   course: {
@@ -37,6 +47,7 @@ export interface CourseDetailViewProps {
     title: string
     slug: string
     priceInBDT?: number | null
+    originalPriceInBDT?: number | null
     introductoryVideo?: string | null
     thumbnail?: any
     teachers?: any[]
@@ -45,6 +56,21 @@ export interface CourseDetailViewProps {
     lessons?: any[]
     meta?: { title?: string | null; description?: string | null }
     description?: any
+    overviewContent?: string
+    materialLinks?: Array<{
+      id?: string
+      label: string
+      url?: string
+      requiresEnrollment?: boolean
+      locked?: boolean
+    }>
+    archiveCourses?: Array<{
+      id: string
+      title: string
+      slug: string
+      lessonsCount?: number
+    }>
+    routines?: CourseRoutineDTO[]
   }
   isEnrolled?: boolean
 }
@@ -104,6 +130,12 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
   const { cart, removeItem } = useCart()
   const lessons = course.lessons || []
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
+  const [courseTab, setCourseTab] = useState<'curriculum' | 'overview'>('curriculum')
+  const courseRoutines = Array.isArray(course.routines) ? course.routines : []
+  const [routineDropdownOpen, setRoutineDropdownOpen] = useState(false)
+  const [selectedRoutineId, setSelectedRoutineId] = useState<string>(courseRoutines[0]?.id || '')
+  const activeRoutine =
+    courseRoutines.find((r) => r.id === selectedRoutineId) || courseRoutines[0] || null
 
   // Requirement 13: Content Section description must take precedence over meta description
   const contentDescription = extractRichTextString(course.description)
@@ -113,6 +145,10 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
     isLongDescription && !isDescriptionExpanded
       ? `${descriptionText.slice(0, 250)}...`
       : descriptionText
+
+  useEffect(() => {
+    trackCourseView(course.id)
+  }, [course.id])
 
   // If user is already enrolled, automatically remove this course from their cart
   useEffect(() => {
@@ -188,8 +224,8 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
   }, [course.slug])
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+    <div className="py-6 sm:py-12 overflow-x-hidden">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6">
         {/* Breadcrumb Navigation */}
         <div className="flex items-center gap-2 text-xs text-muted-foreground mb-6">
           <Link href="/" className="hover:text-foreground transition-colors">
@@ -335,12 +371,24 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
 
               {/* Pricing & CTA */}
               <div className="p-5 sm:p-6 space-y-4">
-                <div className="flex items-baseline justify-between">
-                  <div className="space-y-0.5">
+                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                  <div className="space-y-1">
                     <span className="text-xs text-muted-foreground block">কোর্স ফি</span>
-                    <span className="text-2xl sm:text-3xl font-extrabold text-foreground">
-                      {price === 0 ? 'সম্পূর্ণ ফ্রি' : `৳ ${price.toLocaleString('bn-BD')}`}
-                    </span>
+                    <div className="flex items-baseline gap-2.5 flex-wrap">
+                      <span className="text-2xl sm:text-3xl font-extrabold text-foreground tabular-nums">
+                        {price === 0 ? 'সম্পূর্ণ ফ্রি' : `৳ ${price.toLocaleString('bn-BD')}`}
+                      </span>
+                      {price > 0 && Number(course.originalPriceInBDT || 0) > price && (
+                        <>
+                          <span className="text-sm sm:text-base font-semibold text-muted-foreground line-through tabular-nums">
+                            ৳ {Number(course.originalPriceInBDT).toLocaleString('bn-BD')}
+                          </span>
+                          <Badge className="bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30 text-[10px] font-bold">
+                            {Math.round(((Number(course.originalPriceInBDT) - price) / Number(course.originalPriceInBDT)) * 100)}% ছাড়
+                          </Badge>
+                        </>
+                      )}
+                    </div>
                   </div>
                   {price > 0 && (
                     <Badge variant="outline" className="text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10">
@@ -398,16 +446,275 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
           </div>
         </div>
 
-        {/* Syllabus / Curriculum Accordion Section */}
-        <div className="max-w-4xl space-y-6 pt-6 border-t border-border">
-          <div className="space-y-1">
-            <h2 className="font-heading font-bold text-xl sm:text-2xl text-foreground">
-              কোর্স সিলেবাস ও ক্লাস তালিকা
-            </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              ফ্রি ক্লাসগুলো সরাসরি ক্লিক করে এখনই উপভোগ করুন। সম্পূর্ণ কোর্সে ভর্তি হলে সকল ক্লাস আনলক হবে।
-            </p>
+        {/* Archive Courses Included (No direct class video links here) */}
+        {Array.isArray(course.archiveCourses) && course.archiveCourses.length > 0 && (
+          <div className="max-w-4xl mb-6 rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="size-8 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <Archive className="size-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-foreground">
+                    এই কোর্সের সাথে সংযুক্ত আর্কাইভ কোর্সসমূহ ({course.archiveCourses.length}টি)
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    কোর্সে ভর্তি হলেই পূর্ববর্তী ব্যাচের এই আর্কাইভ ক্লাসগুলো ওয়েটরুমে স্বয়ংক্রিয়ভাবে আনলক হয়ে যাবে।
+                  </p>
+                </div>
+              </div>
+              {isEnrolled && (
+                <Button asChild size="sm" variant="outline" className="h-8 text-xs border-indigo-500/40 text-indigo-600 dark:text-indigo-400">
+                  <Link href={`/dashboard/course/${course.slug}`}>ওয়েটরুমে দেখুন</Link>
+                </Button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {course.archiveCourses.map((arch) => (
+                <div
+                  key={arch.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-card/90 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-foreground truncate">{arch.title}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {arch.lessonsCount ? `${arch.lessonsCount}টি আর্কাইভ ক্লাস` : 'সম্পূর্ণ আর্কাইভ প্লেলিস্ট'}
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={
+                      isEnrolled
+                        ? "text-[10px] border-emerald-500/40 text-emerald-600 dark:text-emerald-400 shrink-0"
+                        : "text-[10px] border-indigo-500/30 text-indigo-600 dark:text-indigo-400 shrink-0"
+                    }
+                  >
+                    {isEnrolled ? 'আনলকড' : 'ভর্তি হলে আনলক'}
+                  </Badge>
+                </div>
+              ))}
+            </div>
           </div>
+        )}
+
+        {/* Course Tabs: Curriculum vs Overview (ওভারভিউ) */}
+        <div className="max-w-4xl space-y-6 pt-6 border-t border-border">
+          {courseRoutines.length > 0 && activeRoutine && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setRoutineDropdownOpen((v) => !v)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-emerald-500/[0.06] transition-colors cursor-pointer"
+                aria-expanded={routineDropdownOpen}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-9 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <Calendar className="size-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-foreground">
+                        কোর্স ক্লাস রুটিন ({courseRoutines.length}টি)
+                      </span>
+                      <Badge className="bg-rose-600 text-white text-[10px]">
+                        {activeRoutine.routineType === 'monthly'
+                          ? activeRoutine.monthLabel || 'চলতি মাস'
+                          : 'স্থায়ী রুটিন'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate mt-0.5">
+                      {activeRoutine.title} — বিস্তারিত সময়সূচি দেখতে ক্লিক করুন
+                    </p>
+                  </div>
+                </div>
+                {routineDropdownOpen ? (
+                  <ChevronUp className="size-4.5 text-emerald-600 shrink-0" />
+                ) : (
+                  <ChevronDown className="size-4.5 text-emerald-600 shrink-0" />
+                )}
+              </button>
+
+              {routineDropdownOpen && (
+                <div className="border-t border-emerald-500/20 p-4 space-y-3 bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {courseRoutines.length > 1 ? (
+                      <select
+                        aria-label="রুটিন নির্বাচন"
+                        value={activeRoutine.id}
+                        onChange={(e) => setSelectedRoutineId(e.target.value)}
+                        className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-semibold text-foreground"
+                      >
+                        {courseRoutines.map((rt) => (
+                          <option key={rt.id} value={rt.id}>
+                            {rt.title} ({rt.routineType === 'monthly' ? rt.monthLabel || 'চলতি মাস' : 'স্থায়ী'})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        {activeRoutine.title}
+                      </span>
+                    )}
+
+                    <Link
+                      href="/routin"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold transition"
+                    >
+                      <Download className="size-3.5" />
+                      <span>{isEnrolled ? 'রুটিন PDF ডাউনলোড (/routin)' : 'ভর্তি হয়ে PDF ডাউনলোড'}</span>
+                    </Link>
+                  </div>
+
+                  {activeRoutine.entries.length > 0 && (
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label="কোর্স ক্লাস রুটিন তালিকা"
+                      className="overflow-x-auto rounded-lg border border-emerald-500/25"
+                    >
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-emerald-700 text-white">
+                          <tr>
+                            <th scope="col" className="px-3 py-2 font-bold whitespace-nowrap">তারিখ ও বার</th>
+                            <th scope="col" className="px-3 py-2 font-bold whitespace-nowrap">সময়</th>
+                            <th scope="col" className="px-3 py-2 font-bold whitespace-nowrap">বিষয়</th>
+                            <th scope="col" className="px-3 py-2 font-bold">টপিক</th>
+                            <th scope="col" className="px-3 py-2 font-bold whitespace-nowrap">ধরন</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/70">
+                          {activeRoutine.entries.map((entry) => (
+                            <tr key={entry.id}>
+                              <td className="px-3 py-2 whitespace-nowrap font-medium text-foreground">
+                                {entry.dayBangla}
+                                {entry.date ? ` (${formatBanglaDate(entry.date)})` : ''}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-emerald-700 dark:text-emerald-300 font-semibold">
+                                {entry.timeSlot}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap font-bold text-foreground">
+                                {entry.subjectName}
+                              </td>
+                              <td className="px-3 py-2 text-muted-foreground">
+                                {entry.topic || 'নিয়মিত ক্লাস'}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                                {CLASS_TYPE_LABELS[entry.classType] || 'লাইভ ক্লাস'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {activeRoutine.imageUrl && (
+                    <div className="pt-1">
+                      <img
+                        src={activeRoutine.imageUrl}
+                        alt={activeRoutine.title}
+                        className="max-h-72 w-auto mx-auto rounded-lg border border-border object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setCourseTab('curriculum')}
+              className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer shrink-0 ${
+                courseTab === 'curriculum'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              }`}
+            >
+              কারিকুলাম ও ক্লাস ({lessons.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCourseTab('overview')}
+              className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer shrink-0 ${
+                courseTab === 'overview'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              }`}
+            >
+              ওভারভিউ ও নোটিশ (ওভারভিউ)
+            </button>
+          </div>
+
+          {courseTab === 'overview' ? (
+            <div className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6 shadow-xs">
+              <div className="space-y-1 border-b border-border/60 pb-3">
+                <h2 className="font-heading font-bold text-lg sm:text-xl text-foreground">
+                  কোর্স ওভারভিউ, গুরুত্বপূর্ণ নোটিশ ও ম্যাটেরিয়ালস
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  কোর্স সম্পর্কিত নির্দেশনা, গাণিতিক সূত্র ও প্রয়োজনীয় রিসোর্স লিংক।
+                </p>
+              </div>
+
+              {course.overviewContent ? (
+                <SafeCourseContent content={course.overviewContent} />
+              ) : descriptionText ? (
+                <SafeCourseContent content={descriptionText} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  এই কোর্সের জন্য এখনো কোনো অতিরিক্ত ওভারভিউ বা নোটিশ যোগ করা হয়নি।
+                </p>
+              )}
+
+              {Array.isArray(course.materialLinks) && course.materialLinks.length > 0 && (
+                <div className="pt-4 border-t border-border/60 space-y-3">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <FileText className="size-4 text-primary" />
+                    <span>কোর্স ম্যাটেরিয়ালস ও রিসোর্স বাটন</span>
+                  </h3>
+                  <div className="flex flex-wrap gap-2.5">
+                    {course.materialLinks.map((m, idx) =>
+                      m.locked || !m.url ? (
+                        <button
+                          key={m.id || idx}
+                          type="button"
+                          disabled
+                          title="কোর্স কিনলে এই ম্যাটেরিয়াল আনলক হবে"
+                          className="inline-flex items-center gap-2 rounded-lg border border-border bg-muted/60 px-3.5 py-2 text-xs font-semibold text-muted-foreground cursor-not-allowed opacity-80"
+                        >
+                          <Lock className="size-3.5" />
+                          <span>{m.label} (লক করা)</span>
+                        </button>
+                      ) : (
+                        <a
+                          key={m.id || idx}
+                          href={m.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/10 hover:bg-primary/15 px-3.5 py-2 text-xs font-bold text-primary transition-colors"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          <span>{m.label}</span>
+                        </a>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <h2 className="font-heading font-bold text-xl sm:text-2xl text-foreground">
+                  কোর্স সিলেবাস ও ক্লাস তালিকা
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground">
+                  ফ্রি ক্লাসগুলো সরাসরি ক্লিক করে এখনই উপভোগ করুন। সম্পূর্ণ কোর্সে ভর্তি হলে সকল ক্লাস ও ম্যাটেরিয়াল আনলক হবে।
+                </p>
+              </div>
 
           {/* Subject Filter Pills (When course has multiple subjects) */}
           {course.subjects && course.subjects.length > 1 && (
@@ -575,7 +882,93 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
               )
             }))}
           </div>
+          </>
+          )}
         </div>
+
+        {/* Course Materials & Archive Section (Shown separately only when enrolled) */}
+        {isEnrolled && lessons.some((l: any) => l.classSlideUrl || l.hasSlide || l.classNoteUrl || l.hasNote || /archive|আর্কাইভ/i.test(l.lessonTitle || l.title || '')) && (
+          <div className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-heading font-bold text-lg sm:text-xl text-foreground flex items-center gap-2">
+                <Presentation className="size-5 text-orange-500" />
+                <span>ম্যাটেরিয়ালস, ক্লাস স্লাইড ও আর্কাইভ</span>
+              </h2>
+              <span className="text-xs font-medium text-muted-foreground">
+                {lessons.filter((l: any) => l.classSlideUrl || l.hasSlide || l.classNoteUrl || l.hasNote || /archive|আর্কাইভ/i.test(l.lessonTitle || l.title || '')).length} টি রিসোর্স
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {lessons
+                .filter((l: any) => l.classSlideUrl || l.hasSlide || l.classNoteUrl || l.hasNote || /archive|আর্কাইভ/i.test(l.lessonTitle || l.title || ''))
+                .map((l: any, idx: number) => {
+                  const title = l.lessonTitle || l.title || `রিসোর্স ${idx + 1}`
+                  const isArchive = /archive|আর্কাইভ/i.test(title)
+                  const slideHref = l.classSlideUrl
+                    ? (l.classSlideUrl.includes('drive.google.com') || l.classSlideUrl.includes('docs.google.com')
+                        ? l.classSlideUrl
+                        : getDownloadUrl(l.classSlideUrl, l.classSlideName || 'Class-Slide'))
+                    : null
+                  const noteHref = l.classNoteUrl
+                    ? (l.classNoteUrl.includes('drive.google.com') || l.classNoteUrl.includes('docs.google.com')
+                        ? l.classNoteUrl
+                        : getDownloadUrl(l.classNoteUrl, l.classNoteName || 'Class-Note'))
+                    : null
+                  return (
+                    <div
+                      key={l.id || idx}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/25 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs sm:text-sm font-semibold text-foreground truncate">{title}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {l.subjectName || l.moduleName || 'কোর্স ম্যাটেরিয়াল'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(l.classSlideUrl || l.hasSlide) && (
+                          isEnrolled && slideHref ? (
+                            <a
+                              href={slideHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 border border-orange-500/30 px-2.5 py-1 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:bg-orange-500/20"
+                            >
+                              <Presentation className="size-3.5" />
+                              <span>{isArchive ? 'আর্কাইভ' : 'স্লাইড'}</span>
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                              <Lock className="size-3" />
+                              <span>{isArchive ? 'আর্কাইভ' : 'স্লাইড'}</span>
+                            </span>
+                          )
+                        )}
+                        {(l.classNoteUrl || l.hasNote) && (
+                          isEnrolled && noteHref ? (
+                            <a
+                              href={noteHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 border border-blue-500/30 px-2.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                            >
+                              <FileText className="size-3.5" />
+                              <span>নোট</span>
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                              <Lock className="size-3" />
+                              <span>নোট</span>
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+          </div>
+        )}
 
         {/* Student Reviews & 5-Star Ratings Section */}
         <CourseReviewsSection

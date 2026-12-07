@@ -141,7 +141,7 @@ export function EnrolledCoursesHorizontalList() {
                   size="sm"
                   className="w-full h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs"
                 >
-                  <Link href={`/courses/${course.slug}?learn=true`}>
+                  <Link href={`/dashboard/course/${course.slug}`}>
                     <PlayCircle className="size-3.5 mr-1.5" />
                     <span>ক্লাশ শুরু করুন</span>
                   </Link>

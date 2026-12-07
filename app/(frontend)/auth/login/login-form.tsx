@@ -16,7 +16,7 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { authClient } from "@/payload/auth/client";
 import { toast } from "@/components/ui/toast";
 import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
@@ -40,6 +40,16 @@ export function LoginForm({
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [deviceLimitWarning, setDeviceLimitWarning] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("reason") === "device_limit") {
+        setDeviceLimitWarning(true);
+      }
+    }
+  }, []);
 
   const handleGoogleSignIn = async () => {
     setIsGoogleLoading(true);
@@ -197,6 +207,11 @@ export function LoginForm({
                 </InputGroup>
               </Field>
               <Field className="pt-1">
+                {deviceLimitWarning && (
+                  <div className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                    <strong>সতর্কতা:</strong> সর্বোচ্চ <strong>৩টি ডিভাইসে</strong> একসাথে লগইন থাকা যাবে। নতুন ডিভাইস থেকে লগইন করার কারণে আপনার এই ডিভাইসটি স্বয়ংক্রিয়ভাবে লগআউট হয়েছে।
+                  </div>
+                )}
                 <Button
                   type="submit"
                   disabled={isLoading}

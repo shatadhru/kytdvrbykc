@@ -229,7 +229,7 @@ export default async function MyCoursesPage() {
                 {/* Content */}
                 <CardContent className="flex flex-col flex-1 p-4 sm:p-5">
                   <h3 className="font-heading font-bold text-sm sm:text-base text-foreground line-clamp-2 leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
-                    <Link href={`/courses/${course.slug}`}>
+                    <Link href={`/dashboard/course/${course.slug}`}>
                       {course.title}
                     </Link>
                   </h3>
@@ -275,13 +275,13 @@ export default async function MyCoursesPage() {
 
                     <div className="flex items-center gap-1.5">
                       <Button asChild size="sm" variant="outline" className="h-7 text-xs px-2 gap-1">
-                        <Link href={`/courses/${course.slug}`}>
+                        <Link href={`/dashboard/course/${course.slug}`}>
                           <span>ওভারভিউ</span>
                           <ExternalLink className="size-3" />
                         </Link>
                       </Button>
                       <Button asChild size="sm" className="h-7 text-xs px-2.5 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
-                        <Link href={`/courses/${course.slug}`}>
+                        <Link href={`/dashboard/course/${course.slug}`}>
                           <PlayCircle className="size-3.5" />
                           <span>ক্লাসরুম</span>
                         </Link>

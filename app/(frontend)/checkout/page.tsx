@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { formatPrice, getProductTitle, getProductUnitPrice } from "@/components/basic/cart/cart-utils"
+import { useHydratedCartProducts, resolveCartProduct } from "@/components/basic/cart/use-hydrated-cart-products"
 import { toast } from "sonner"
 import {
   CreditCard,
@@ -27,6 +28,7 @@ import {
   Loader2,
   Smartphone,
   Copy,
+  RefreshCw,
 } from "lucide-react"
 import { Suspense } from "react"
 
@@ -43,6 +45,27 @@ function CheckoutContent() {
   const [isSendingVerification, setIsSendingVerification] = useState(false)
   const [verificationSent, setVerificationSent] = useState(false)
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([])
+  const [captchaQuestion, setCaptchaQuestion] = useState<string>("")
+  const [captchaToken, setCaptchaToken] = useState<string>("")
+  const [captchaAnswer, setCaptchaAnswer] = useState<string>("")
+
+  const refreshCaptcha = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/checkout/captcha", { cache: "no-store" })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setCaptchaQuestion(data.question)
+        setCaptchaToken(data.token)
+        setCaptchaAnswer("")
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  React.useEffect(() => {
+    refreshCaptcha()
+  }, [refreshCaptcha])
 
   // Fetch student's existing enrollments to block duplicate purchase (Requirements 5 & 6)
   React.useEffect(() => {
@@ -60,6 +83,7 @@ function CheckoutContent() {
 
   // Coupon state
   const [couponInput, setCouponInput] = useState("")
+  const [couponError, setCouponError] = useState<string | null>(null)
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string
     type: string
@@ -79,8 +103,11 @@ function CheckoutContent() {
     quantity: number
   }>
 
+  const productMap = useHydratedCartProducts(items)
+
   const totalAmount = items.reduce((acc, item) => {
-    const price = getProductUnitPrice(item.product, item.variant)
+    const resolved = resolveCartProduct(item.product, productMap)
+    const price = getProductUnitPrice(resolved, item.variant)
     return acc + price * (item.quantity || 1)
   }, 0)
 
@@ -116,15 +143,21 @@ function CheckoutContent() {
   }
 
   const handleApplyCoupon = async () => {
+    setCouponError(null)
     if (!couponInput.trim()) {
-      toast.error("অনুগ্রহ করে একটি কুপন কোড লিখুন।")
+      const msg = "অনুগ্রহ করে একটি কুপন কোড লিখুন।"
+      setCouponError(msg)
+      toast.warning(msg)
       return
     }
 
     try {
       setIsApplyingCoupon(true)
       const productIds = items
-        .map((item) => (typeof item.product === "object" ? item.product?.id : item.product))
+        .map((item) => {
+          const resolved = resolveCartProduct(item.product, productMap)
+          return typeof resolved === "object" && resolved ? resolved.id : resolved
+        })
         .filter(Boolean)
 
       const res = await fetch("/api/coupons/validate", {
@@ -139,9 +172,10 @@ function CheckoutContent() {
 
       const data = await res.json()
       if (!res.ok || !data.valid) {
-        throw new Error(data.error || "কুপন কোডটি সঠিক নয়।")
+        throw new Error(data.error || "কুপন কোডটি সঠিক নয় বা মেয়াদ উত্তীর্ণ।")
       }
 
+      setCouponError(null)
       setAppliedCoupon({
         code: data.code,
         type: data.type,
@@ -150,7 +184,9 @@ function CheckoutContent() {
       })
       toast.success(data.message || "কুপন কোড সফলভাবে যোগ করা হয়েছে!")
     } catch (err: any) {
-      toast.error(err.message || "কুপন যাচাই করতে সমস্যা হয়েছে।")
+      const msg = err?.message || "কুপন কোডটি সঠিক নয়।"
+      setCouponError(msg)
+      toast.error(msg)
     } finally {
       setIsApplyingCoupon(false)
     }
@@ -159,6 +195,7 @@ function CheckoutContent() {
   const handleRemoveCoupon = () => {
     setAppliedCoupon(null)
     setCouponInput("")
+    setCouponError(null)
     toast.info("কুপন কোড সরিয়ে নেওয়া হয়েছে।")
   }
 
@@ -210,7 +247,7 @@ function CheckoutContent() {
     }
   }
 
-  const nagadNumber = process.env.NEXT_PUBLIC_NAGAD_NUMBER || "01XXXXXXXXX"
+  const nagadNumber = process.env.NEXT_PUBLIC_NAGAD_NUMBER || "01842526211"
   const nagadType = process.env.NEXT_PUBLIC_NAGAD_TYPE || "Personal"
 
   const handleCopyNagadNumber = () => {
@@ -220,6 +257,7 @@ function CheckoutContent() {
 
   // Handle bKash Auto Checkout
   const handleBkashCheckout = async () => {
+    if (isSubmitting) return
     if (!session?.user?.id) {
       toast.error("অনুগ্রহ করে আগে লগইন করুন")
       router.push(`/auth/login?redirect=/checkout`)
@@ -306,6 +344,11 @@ function CheckoutContent() {
       return
     }
 
+    if (!captchaAnswer.trim() || !captchaToken) {
+      toast.error("অনুগ্রহ করে নিরাপত্তা ক্যাপচার সঠিক উত্তর দিন।")
+      return
+    }
+
     try {
       setIsSubmitting(true)
       const res = await fetch("/api/checkout/nagad", {
@@ -316,6 +359,8 @@ function CheckoutContent() {
           couponCode: appliedCoupon?.code,
           senderNumber: senderNumber.trim(),
           manualTrxId: manualTrxId.trim(),
+          captchaToken,
+          captchaAnswer: captchaAnswer.trim(),
           cartID: cart?.id,
           customerInfo: {
             email: session.user.email,
@@ -327,6 +372,7 @@ function CheckoutContent() {
       const data = await res.json()
 
       if (!res.ok || !data.success) {
+        refreshCaptcha()
         throw new Error(data.error || "নগদ পেমেন্ট রিকোয়েস্ট ব্যর্থ হয়েছে।")
       }
 
@@ -522,7 +568,9 @@ function CheckoutContent() {
 
                   <Tabs
                     value={activeMethod}
-                    onValueChange={(val) => setActiveMethod(val as "bkash" | "nagad")}
+                    onValueChange={(val) => {
+                      if (!isSubmitting) setActiveMethod(val as "bkash" | "nagad")
+                    }}
                     className="w-full"
                   >
                     <TabsList className="grid grid-cols-2 w-full mb-6">
@@ -643,6 +691,36 @@ function CheckoutContent() {
                           />
                         </div>
 
+                        {/* Built-in Zero-API-Key Security Captcha */}
+                        <div className="space-y-1.5 rounded-xl border border-border/80 bg-muted/30 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label htmlFor="nagadCaptcha" className="text-xs font-semibold flex items-center gap-1.5">
+                              <ShieldCheck className="size-3.5 text-emerald-600" />
+                              নিরাপত্তা যাচাই: <span className="font-mono font-bold text-primary">{captchaQuestion || "..."}</span>
+                            </Label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={refreshCaptcha}
+                              title="নতুন ক্যাপচা"
+                              className="h-7 w-7 cursor-pointer"
+                            >
+                              <RefreshCw className="size-3.5" />
+                            </Button>
+                          </div>
+                          <Input
+                            id="nagadCaptcha"
+                            type="number"
+                            inputMode="numeric"
+                            placeholder="উত্তর লিখুন (যেমন: 15)"
+                            value={captchaAnswer}
+                            onChange={(e) => setCaptchaAnswer(e.target.value)}
+                            className="bg-background"
+                            required
+                          />
+                        </div>
+
                         <Button
                           type="submit"
                           size="lg"
@@ -686,8 +764,9 @@ function CheckoutContent() {
                   {/* Cart Items List */}
                   <div className="divide-y divide-border/60 max-h-72 overflow-y-auto pr-1">
                     {items.map((item, idx) => {
-                      const title = getProductTitle(item.product)
-                      const unitPrice = getProductUnitPrice(item.product, item.variant)
+                      const resolved = resolveCartProduct(item.product, productMap)
+                      const title = getProductTitle(resolved)
+                      const unitPrice = getProductUnitPrice(resolved, item.variant)
                       const lineTotal = unitPrice * (item.quantity || 1)
 
                       return (
@@ -710,7 +789,7 @@ function CheckoutContent() {
                   <div className="pt-3 border-t border-border/80 space-y-2">
                     <label className="text-xs font-semibold text-foreground flex items-center justify-between">
                       <span>কুপন কোড (যদি থাকে)</span>
-                      {appliedCoupon && (
+                    {appliedCoupon && (
                         <span className="text-[11px] text-emerald-600 font-bold">
                           {appliedCoupon.code} সক্রিয়
                         </span>
@@ -720,7 +799,10 @@ function CheckoutContent() {
                       <Input
                         placeholder="কুপন কোড (যেমন: 7UP, FREE26)"
                         value={couponInput}
-                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase())
+                          if (couponError) setCouponError(null)
+                        }}
                         disabled={appliedCoupon !== null || isApplyingCoupon}
                         className="uppercase text-xs h-9 font-mono"
                       />
@@ -750,6 +832,12 @@ function CheckoutContent() {
                         </Button>
                       )}
                     </div>
+                    {couponError && (
+                      <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive font-medium">
+                        <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                        <span>{couponError}</span>
+                      </div>
+                    )}
                     {appliedCoupon && (
                       <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
                         <CheckCircle2 className="size-3 shrink-0" />

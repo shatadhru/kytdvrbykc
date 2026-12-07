@@ -34,6 +34,7 @@ import { authClient } from "@/payload/auth/client"
 import { Logo } from "@/components/ui/Logo"
 import { EmailVerificationBanner } from "./EmailVerificationBanner"
 import { HeaderThemeToggle } from "@/components/basic/header/HeaderThemeToggle"
+import { WhatsAppHelplineButton } from "@/components/ui/WhatsAppIcon"
 import { Bell } from 'lucide-react';
 
 
@@ -88,6 +89,23 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     fetchNotifications()
   }, [userEmail, userRole])
+
+  // Detect if this device's session was revoked (e.g. exceeded 3-device limit)
+  useEffect(() => {
+    const checkSessionAlive = async () => {
+      try {
+        const res = await fetch("/api/user/devices", { cache: "no-store" })
+        if (res.status === 401) {
+          router.replace("/auth/login?reason=device_limit")
+        }
+      } catch {
+        // ignore network hiccup
+      }
+    }
+    const onFocus = () => checkSessionAlive()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [router])
 
   // Click outside to close notification dropdown
   useEffect(() => {
@@ -229,6 +247,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </Breadcrumb>
 
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5">
+            {/* WhatsApp Helpline Icon */}
+            <WhatsAppHelplineButton className="size-8 sm:size-9 rounded-xl shadow-xs" iconClassName="size-4" />
+
             {/* Dashboard Theme Switcher */}
             <HeaderThemeToggle
               size="icon-sm"
@@ -413,13 +434,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Dashboard Sidebar Toggle Trigger (aligned to right) */}
-            <SidebarTrigger className="-mr-1 size-7 sm:size-8.5" />
+            <SidebarTrigger className="-mr-1 size-10 sm:size-9" />
           </div>
         </header>
 
         <EmailVerificationBanner />
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-6 md:p-8 min-h-[calc(100vh-3.5rem)] pb-16">
+        <div className="flex-1 overflow-y-auto p-2.5 sm:p-6 md:p-8 min-h-[calc(100dvh-3.5rem)] pb-4 sm:pb-8">
           {children}
         </div>
       </SidebarInset>

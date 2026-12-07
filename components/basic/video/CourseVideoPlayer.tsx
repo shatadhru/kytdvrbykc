@@ -49,6 +49,7 @@ export default function CourseVideoPlayer({
   poster,
   onEnded,
 }: CourseVideoPlayerProps) {
+  const playerContainerRef = useRef<HTMLDivElement>(null)
   const [playableUrl, setPlayableUrl] = useState<string | null>(() => {
     if (videoHash) return null
     return normalizeVideoUrl(initialUrl)
@@ -56,13 +57,29 @@ export default function CourseVideoPlayer({
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(videoHash))
 
-  // Detect YouTube iframe ended state event via postMessage
+  const disableYouTubeCaptions = () => {
+    const iframe = playerContainerRef.current?.querySelector('iframe')
+    if (!iframe?.contentWindow) return
+    const cmds = [
+      { event: 'command', func: 'unloadModule', args: ['captions'] },
+      { event: 'command', func: 'unloadModule', args: ['cc'] },
+      { event: 'command', func: 'setOption', args: ['captions', 'track', {}] },
+    ]
+    for (const cmd of cmds) {
+      iframe.contentWindow.postMessage(JSON.stringify(cmd), '*')
+    }
+  }
+
+  // Detect YouTube iframe ended state event & enforce captions OFF via postMessage
   useEffect(() => {
     const handleWindowMessage = (event: MessageEvent) => {
       try {
         let data = event.data
         if (typeof data === 'string') {
           data = JSON.parse(data)
+        }
+        if (data?.event === 'onReady' || data?.event === 'onStateChange' || data?.info === 1) {
+          disableYouTubeCaptions()
         }
         if (data && (data.info === 0 || (data.event === 'onStateChange' && data.info === 0))) {
           onEnded?.()
@@ -72,8 +89,14 @@ export default function CourseVideoPlayer({
       }
     }
     window.addEventListener('message', handleWindowMessage)
-    return () => window.removeEventListener('message', handleWindowMessage)
-  }, [onEnded])
+    const t1 = setTimeout(disableYouTubeCaptions, 900)
+    const t2 = setTimeout(disableYouTubeCaptions, 2200)
+    return () => {
+      window.removeEventListener('message', handleWindowMessage)
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [onEnded, playableUrl])
 
   useEffect(() => {
     const target = (videoHash || initialUrl || '').trim()
@@ -111,7 +134,8 @@ export default function CourseVideoPlayer({
 
   return (
     <div
-      className={`group/player relative w-full select-none overflow-hidden rounded-xl bg-black shadow-2xl ${className}`}
+      ref={playerContainerRef}
+      className={`group/player relative w-full select-none overflow-hidden rounded-xl bg-black shadow-2xl [&_.media-captions]:hidden ${className}`}
       onContextMenu={(e) => e.preventDefault()}
     >
       {isLoading ? (
@@ -152,6 +176,7 @@ export default function CourseVideoPlayer({
                       fs: 0,
                       rel: 0,
                       iv_load_policy: 3,
+                      cc_load_policy: 0 as any,
                       modestbranding: 1,
                       playsinline: 1,
                     },

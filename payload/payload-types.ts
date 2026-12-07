@@ -2934,7 +2934,15 @@ export interface AiSetting {
   /**
    * Default LLM model for Puchu AI chat generation.
    */
-  model?: ('gemini-3.5-flash' | 'gemini-3.5-flash-lite' | 'gemini-3.8-flash' | 'gemini-2.5-flash') | null;
+  model?:
+    | (
+        | 'gemini-flash-lite-latest'
+        | 'gemini-3.5-flash-lite'
+        | 'gemini-3-flash-preview'
+        | 'gemini-3.5-flash'
+        | 'gemini-3.8-flash'
+      )
+    | null;
   /**
    * Default: 3 questions per day for free visitors and non-enrolled students.
    */

@@ -492,3 +492,30 @@
     bottom: calc(var(--media-slider-chapter-start) + var(--media-spacing) * var(--media-chapter-inset-start));
     clip-path: inset(-1px);
 }
+
+@keyframes shimmer {
+    0% {
+        transform: translateX(-100%);
+    }
+    55%, 100% {
+        transform: translateX(200%);
+    }
+}
+
+@keyframes border-spin {
+    0% {
+        transform: rotate(0deg);
+    }
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes dash-march {
+    0% {
+        stroke-dashoffset: 0;
+    }
+    100% {
+        stroke-dashoffset: -48;
+    }
+}

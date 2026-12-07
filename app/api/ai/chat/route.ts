@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server'
+import crypto from 'crypto'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { getServerSession } from '@delmaredigital/payload-better-auth'
 import cache from '@/payload/lib/cache'
+import { sendAuthorSmsDigest } from '@/lib/smsDigest'
+import {
+  getAuthorizedCourseMaterialsStatus,
+  getRoutinesForCourseIds,
+  getStudentEnrolledCourses,
+  CLASS_TYPE_LABELS,
+  formatBanglaDate,
+} from '@/payload/lib/routines'
+import {
+  generateChatCompletion,
+  DailyQuotaExceededError,
+  checkNudityContent,
+  type AttachmentInput,
+  type ChatMessageInput,
+} from '../../../../lib/llm'
 
 export const dynamic = 'force-dynamic'
 
@@ -82,14 +98,21 @@ export async function GET(req: NextRequest) {
       depth: 1,
     }).catch(() => null)
 
+    // Non-blocking Redis-gated periodic author SMS digest check (zero slowdown)
+    void sendAuthorSmsDigest(payload, { force: false }).catch(() => {})
+
     const enabled = aiSettings?.enabled !== false
-    const botName = aiSettings?.botName || 'পুচু AI 🐱'
-    const botSubtitle = aiSettings?.botSubtitle || 'ইউনিক টিচিং মেথডের কিউট অ্যাসিস্ট্যান্ট 🐾'
-    const whatsapp = aiSettings?.whatsappNumber || '8801700000000'
+    const botName = aiSettings?.botName || 'Nexa AI'
+    const botSubtitle = aiSettings?.botSubtitle || 'ইউনিক টিচিং মেথডের স্মার্ট অ্যাসিস্ট্যান্ট'
+    const whatsapp = aiSettings?.whatsappNumber || '8801883961956'
+    const technicalWhatsapp = aiSettings?.technicalWhatsapp || whatsapp
+    const nonTechnicalWhatsapp = aiSettings?.nonTechnicalWhatsapp || whatsapp
+    const missingMaterialWhatsapp = aiSettings?.missingMaterialWhatsapp || '01892935949'
     const messenger = aiSettings?.messengerLink || 'https://m.me/uniqueteachingmethod'
     const limitReachedMessage = aiSettings?.limitReachedMessage || 'মিউ 🐾 আজ তোমার প্রশ্ন করার দৈনিক কোটা শেষ হয়ে গেছে!'
 
-    let isEnrolled = false
+    let isPaidEnrolled = false
+    const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
     let userIdentifier = getClientIp(req)
 
     if (session?.user?.id) {
@@ -102,33 +125,44 @@ export async function GET(req: NextRequest) {
             { status: { equals: 'active' } },
           ],
         },
-        limit: 1,
-        depth: 0,
+        limit: 20,
+        depth: 1,
         overrideAccess: true,
       }).catch(() => ({ docs: [] }))
 
-      isEnrolled = enrollmentsRes.docs && enrollmentsRes.docs.length > 0
+      isPaidEnrolled = (enrollmentsRes.docs as any[]).some((enr) => {
+        const course = typeof enr.course === 'object' && enr.course ? enr.course : null
+        const order = typeof enr.order === 'object' && enr.order ? enr.order : null
+        const price = Number(course?.priceInBDT ?? course?.priceInBdt ?? course?.price ?? 0)
+        const paid = Number(order?.total ?? order?.amount ?? 0)
+        return price > 0 || paid > 0
+      })
     }
 
-    const unpaidLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
-    const enrolledLimit = Number(aiSettings?.enrolledDailyLimit ?? 20)
-    const dailyLimit = isEnrolled ? enrolledLimit : unpaidLimit
+    const guestLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
+    const dailyLimit = isPaidEnrolled ? 20 : guestLimit
 
     const today = new Date().toISOString().slice(0, 10)
     const limitKey = `ai:limit:${userIdentifier}:${today}`
     const currentCount = ((await cache.get(limitKey)) as number) || 0
-    const remaining = Math.max(0, dailyLimit - currentCount)
+    const remaining = isAdmin ? null : Math.max(0, dailyLimit - currentCount)
 
     return NextResponse.json({
       success: true,
       enabled,
       botName,
       botSubtitle,
+      isAdmin,
+      unlimited: isAdmin,
       remaining,
-      dailyLimit,
-      isEnrolled,
+      dailyLimit: isAdmin ? null : dailyLimit,
+      isEnrolled: isPaidEnrolled,
+      isPaidEnrolled,
       contacts: {
         whatsapp,
+        technicalWhatsapp,
+        nonTechnicalWhatsapp,
+        missingMaterialWhatsapp,
         messenger,
       },
       limitReachedMessage,
@@ -138,12 +172,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       enabled: true,
-      botName: 'পুচু AI 🐱',
+      botName: 'Nexa AI',
       remaining: 3,
       dailyLimit: 3,
       isEnrolled: false,
       contacts: {
-        whatsapp: '8801700000000',
+        whatsapp: '8801883961956',
         messenger: 'https://m.me/uniqueteachingmethod',
       },
     })
@@ -152,7 +186,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/ai/chat
- * Handles conversational queries to Puchu AI using rotating Gemini API keys.
+ * Handles conversational queries to Nexa AI using rotating Gemini API keys.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -164,29 +198,98 @@ export async function POST(req: NextRequest) {
       depth: 1,
     }).catch(() => null)
 
+    // Non-blocking Redis-gated periodic author SMS digest check (zero slowdown)
+    void sendAuthorSmsDigest(payload, { force: false }).catch(() => {})
+
     if (aiSettings?.enabled === false) {
       return NextResponse.json(
-        { success: false, error: 'পুচু AI সাময়িকভাবে অফলাইনে আছে।' },
+        { success: false, error: 'Nexa AI সাময়িকভাবে অফলাইনে আছে।' },
         { status: 503 }
       )
     }
 
-    const body = await req.json().catch(() => ({}))
-    const userMessage = typeof body.message === 'string' ? body.message.trim() : ''
-    const history = Array.isArray(body.history) ? body.history : []
+    let userMessage = ''
+    let history: any[] = []
+    let sessionIdInput = ''
+    let persistSession = false
+    let requestedModel: 'auto' | 'auto:fast' =
+      process.env.LLM_MODEL?.trim() === 'auto:fast' ? 'auto:fast' : 'auto'
+    const attachments: AttachmentInput[] = []
 
-    if (!userMessage) {
+    const contentType = req.headers.get('content-type') || ''
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData()
+      userMessage = String(formData.get('message') || '').trim()
+      sessionIdInput = String(formData.get('sessionId') || '').trim()
+      persistSession = String(formData.get('persistSession') || '') === 'true' || Boolean(sessionIdInput)
+      const rawHistory = formData.get('history')
+      if (typeof rawHistory === 'string' && rawHistory.trim()) {
+        try {
+          const parsedHist = JSON.parse(rawHistory)
+          if (Array.isArray(parsedHist)) history = parsedHist
+        } catch {
+          history = []
+        }
+      }
+      const modeVal = String(formData.get('model') || '').trim()
+      if (modeVal === 'auto' || modeVal === 'auto:fast') requestedModel = modeVal
+
+      const uploadedFiles = formData.getAll('files')
+      for (const item of uploadedFiles) {
+        if (item && typeof item === 'object' && 'arrayBuffer' in item && 'type' in item) {
+          const f = item as File
+          const mime = (f.type || '').toLowerCase()
+          const attType: AttachmentInput['type'] = mime.startsWith('image/')
+            ? 'image'
+            : mime === 'application/pdf'
+            ? 'pdf'
+            : 'video'
+          attachments.push({
+            type: attType,
+            mimeType: mime,
+            buffer: Buffer.from(await f.arrayBuffer()),
+            fileName: f.name,
+          })
+        }
+      }
+    } else {
+      const body = await req.json().catch(() => ({}))
+      userMessage = typeof body.message === 'string' ? body.message.trim() : ''
+      sessionIdInput = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+      persistSession = Boolean(body.persistSession) || Boolean(sessionIdInput)
+      history = Array.isArray(body.history) ? body.history : []
+      if (body.model === 'auto' || body.model === 'auto:fast') {
+        requestedModel = body.model
+      }
+    }
+
+    if (!userMessage && attachments.length === 0) {
       return NextResponse.json(
-        { success: false, error: 'মেসেজ টেক্সট আবশ্যক।' },
+        { success: false, error: 'মেসেজ বা ফাইল দিন।' },
         { status: 400 }
       )
     }
+    if (!userMessage && attachments.length > 0) {
+      userMessage = 'এই ফাইলটি সহজ ভাষায় ছোট করে বুঝিয়ে দাও।'
+    }
 
-    // 1. Resolve User Identity & Safe Context
+    if (attachments.length > 0 && !session?.user?.id) {
+      return NextResponse.json(
+        { success: false, error: 'ফাইল আপলোড করে AI ব্যবহার করতে লগইন করুন।' },
+        { status: 401 }
+      )
+    }
+
+    // 1. Resolve User Identity & Safe Context (paid course check)
     let isEnrolled = false
+    let isPaidEnrolled = false
     let studentName = 'অতিথি শিক্ষার্থী'
     let userIdentifier = getClientIp(req)
     let enrolledCoursesList: string[] = []
+    let enrolledCourseIds: string[] = []
+    let enrolledRoutinesSummary = ''
+    let enrolledMaterialsSummary = ''
+    const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
 
     if (session?.user?.id) {
       userIdentifier = `user:${session.user.id}`
@@ -209,11 +312,18 @@ export async function POST(req: NextRequest) {
         isEnrolled = true
         for (const en of enrollmentsRes.docs as any[]) {
           const course = typeof en.course === 'object' && en.course ? en.course : null
+          const order = typeof en.order === 'object' && en.order ? en.order : null
+          const price = Number(course?.priceInBDT ?? course?.priceInBdt ?? course?.price ?? 0)
+          const paid = Number(order?.total ?? order?.amount ?? 0)
+          if (price > 0 || paid > 0) {
+            isPaidEnrolled = true
+          }
           if (!course) continue
+          if (course.id) enrolledCourseIds.push(String(course.id))
           const cTitle = course.title || 'কোর্স'
-          const lessons = (course.lessons || []).map((l: any) => l.title).filter(Boolean)
+          const lessons = (course.lessons || []).map((l: any) => l.lessonTitle || l.title).filter(Boolean)
           const subjects = (course.subjects || []).flatMap((s: any) =>
-            (s.lessons || []).map((sl: any) => `${s.title ? s.title + ': ' : ''}${sl.title}`)
+            (s.lessons || []).map((sl: any) => `${s.subjectName || s.title ? (s.subjectName || s.title) + ': ' : ''}${sl.lessonTitle || sl.title}`)
           ).filter(Boolean)
 
           const allLessons = [...lessons, ...subjects]
@@ -221,73 +331,502 @@ export async function POST(req: NextRequest) {
           enrolledCoursesList.push(`• ${cTitle}${lessonSummary}`)
         }
       }
+
+      const uniqueEnrolledIds = Array.from(new Set(enrolledCourseIds))
+      enrolledCourseIds = uniqueEnrolledIds
+      if (uniqueEnrolledIds.length > 0 || isAdmin) {
+        const [routinesList, materialsResult] = await Promise.all([
+          uniqueEnrolledIds.length > 0
+            ? getRoutinesForCourseIds(payload, uniqueEnrolledIds, { onlyActive: true }).catch(() => [])
+            : Promise.resolve([]),
+          getAuthorizedCourseMaterialsStatus(payload, {
+            userId: String(session.user.id),
+            isAdmin,
+          }).catch(() => null),
+        ])
+
+        if (routinesList.length > 0) {
+          enrolledRoutinesSummary = routinesList
+            .slice(0, 8)
+            .map((rt) => {
+              const typeLbl = rt.routineType === 'monthly' ? (rt.monthLabel || 'চলতি মাস') : 'স্থায়ী রুটিন'
+              const rows = rt.entries
+                .slice(0, 20)
+                .map(
+                  (e) =>
+                    `  - ${e.dayBangla}${e.date ? ` (${formatBanglaDate(e.date)})` : ''} | ${e.timeSlot} | ${e.subjectName}${e.topic ? ` — ${e.topic}` : ''} [${CLASS_TYPE_LABELS[e.classType] || 'লাইভ'}]`
+                )
+                .join('\n')
+              return `• [${rt.title} | ${typeLbl} | কোর্স: ${rt.courses.map((c) => c.title).join(', ')}]\n${rows}${rt.notes ? `\n  নির্দেশনা: ${rt.notes}` : ''}`
+            })
+            .join('\n')
+        }
+
+        if (materialsResult?.courses?.length) {
+          enrolledMaterialsSummary = materialsResult.courses
+            .slice(0, 8)
+            .map((mc) => {
+              const clsLines = mc.classes
+                .slice(0, 25)
+                .map(
+                  (c) =>
+                    `  - ${c.lessonTitle} (${c.subjectName}): lecture=${c.isLectureAdded}, slide=${c.isSlideAdded}, note=${c.isNoteAdded}`
+                )
+                .join('\n')
+              return `• ${mc.courseTitle} (মোট ${mc.totalClasses} ক্লাস):\n${clsLines}`
+            })
+            .join('\n')
+        }
+      }
     }
 
-    // 2. Strict Rate Limiting / Quota Check
-    const unpaidLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
-    const enrolledLimit = Number(aiSettings?.enrolledDailyLimit ?? 20)
-    const dailyLimit = isEnrolled ? enrolledLimit : unpaidLimit
+    // 2. Strict Rate Limiting / Quota Check & Ban/Nudity Block Check
+    const guestLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
+    const DAILY_SESSIONS_LIMIT = isPaidEnrolled ? Number(aiSettings?.dailyChatPagesLimit ?? 4) : 3
+    const MAX_MESSAGES_PER_CHAT = Number(aiSettings?.maxMessagesPerChat ?? 5)
+    const DAILY_IMAGES_LIMIT = Number(aiSettings?.dailyImageUploadLimit ?? 3)
+    const NUDITY_BLOCK_HOURS = Number(aiSettings?.nudityBlockHours ?? 5)
+    const dailyLimit = !persistSession ? 150 : isPaidEnrolled ? 20 : guestLimit
+
+    if (session?.user?.id && !isAdmin) {
+      const uid = String(session.user.id)
+      const [userDoc, cachedNudityBlock] = await Promise.all([
+        payload.findByID({ collection: 'users', id: uid, depth: 0, overrideAccess: true }).catch(() => null),
+        cache.get(`ai:nudity_block:${uid}`),
+      ])
+
+      if ((userDoc as any)?.aiBanned || (userDoc as any)?.isBanned) {
+        return NextResponse.json(
+          {
+            success: false,
+            aiBlocked: true,
+            aiBanned: true,
+            error: `অ্যাডমিন তোমাকে Nexa AI ব্যবহার থেকে স্থায়ীভাবে নিষিদ্ধ (Ban) করেছেন।${(userDoc as any)?.aiBlockReason ? ` কারণ: ${(userDoc as any).aiBlockReason}` : ''}`,
+          },
+          { status: 403 }
+        )
+      }
+
+      const dbBlockedUntil = (userDoc as any)?.aiBlockedUntil ? new Date((userDoc as any).aiBlockedUntil).getTime() : 0
+      const redisBlockedUntil =
+        cachedNudityBlock && typeof (cachedNudityBlock as any).blockedUntil === 'string'
+          ? new Date((cachedNudityBlock as any).blockedUntil).getTime()
+          : 0
+      const activeBlockMs = Math.max(dbBlockedUntil, redisBlockedUntil)
+      if (activeBlockMs > Date.now()) {
+        const minsLeft = Math.max(1, Math.ceil((activeBlockMs - Date.now()) / 60000))
+        return NextResponse.json(
+          {
+            success: false,
+            aiBlocked: true,
+            blockedUntil: new Date(activeBlockMs).toISOString(),
+            error: `অনুপযুক্ত/অশ্লীল কনটেন্টের কারণে তোমাকে সাময়িকভাবে Nexa AI থেকে ব্লক করা হয়েছে (বাকি প্রায় ${minsLeft} মিনিট)।`,
+          },
+          { status: 403 }
+        )
+      }
+
+      // Check incoming message for nudity / NSFW BEFORE any quota or LLM API call
+      const modResult = checkNudityContent(userMessage)
+      if (modResult.flagged) {
+        const blockSeconds = Math.max(1, NUDITY_BLOCK_HOURS) * 3600
+        const blockedUntilIso = new Date(Date.now() + blockSeconds * 1000).toISOString()
+        await Promise.all([
+          cache.set(
+            `ai:nudity_block:${uid}`,
+            { blockedUntil: blockedUntilIso, reason: modResult.reason || 'Nudity detected' },
+            blockSeconds
+          ).catch(() => {}),
+          payload
+            .update({
+              collection: 'users',
+              id: uid,
+              data: {
+                aiBlockedUntil: blockedUntilIso,
+                aiBlockReason: `Auto-blocked ${NUDITY_BLOCK_HOURS}h: Nudity/NSFW prompt`,
+              } as any,
+              overrideAccess: true,
+            })
+            .catch(() => {}),
+        ])
+        return NextResponse.json(
+          {
+            success: false,
+            aiBlocked: true,
+            nudityBlocked: true,
+            blockedUntil: blockedUntilIso,
+            error: `অশ্লীল/নগ্ন (Nudity) কনটেন্ট লেখার কারণে তোমাকে ${NUDITY_BLOCK_HOURS} ঘণ্টার জন্য Nexa AI থেকে ব্লক করা হয়েছে।`,
+          },
+          { status: 403 }
+        )
+      }
+    }
 
     const today = new Date().toISOString().slice(0, 10)
     const limitKey = `ai:limit:${userIdentifier}:${today}`
     const currentCount = ((await cache.get(limitKey)) as number) || 0
 
     const whatsapp = aiSettings?.whatsappNumber || '8801700000000'
+    const technicalWhatsapp = aiSettings?.technicalWhatsapp || whatsapp
+    const nonTechnicalWhatsapp = aiSettings?.nonTechnicalWhatsapp || whatsapp
+    const missingMaterialWhatsapp = aiSettings?.missingMaterialWhatsapp || '01892935949'
     const messenger = aiSettings?.messengerLink || 'https://m.me/uniqueteachingmethod'
     const limitReachedMessage =
       aiSettings?.limitReachedMessage ||
-      'মিউ 🐾 আজ তোমার প্রশ্ন করার দৈনিক কোটা শেষ হয়ে গেছে! কোনো বিষয় বুঝতে সমস্যা হলে সরাসরি আমাদের শিক্ষক ও টিমের সাথে হোয়াটসঅ্যাপ বা মেসেঞ্জারে যোগাযোগ করতে পারো ❤️'
+      'মিউ 🐾 আজ তোমার প্রশ্ন করার দৈনিক কোটা শেষ হয়ে গেছে! আগামীকাল (00:00 UTC) আবার চেষ্টা করো ❤️'
 
-    if (currentCount >= dailyLimit) {
-      return NextResponse.json({
-        success: false,
-        limitReached: true,
-        remaining: 0,
-        dailyLimit,
-        reply: limitReachedMessage,
-        contacts: {
-          whatsapp,
-          messenger,
+    if (!isAdmin && currentCount >= dailyLimit) {
+      return NextResponse.json(
+        {
+          success: false,
+          limitReached: true,
+          remaining: 0,
+          tokensRemaining: 0,
+          dailyLimit,
+          isAdmin: false,
+          unlimited: false,
+          isPaidEnrolled,
+          reply: isPaidEnrolled
+            ? limitReachedMessage
+            : `ফ্রি অ্যাকাউন্টে দৈনিক সর্বোচ্চ ${dailyLimit}টি প্রশ্ন করা যায়। দৈনিক ২০টি প্রশ্ন করতে যেকোনো পেইড কোর্সে ভর্তি হও!`,
+          contacts: {
+            whatsapp,
+            messenger,
+          },
         },
-      })
+        { status: 429 }
+      )
     }
 
-    // 3. Assemble Safe Knowledge Base & System Instruction
+    // 2b. Session-based ChatGPT thread lookup & 5-page / 5-message / 3-image validation
+    let activeSessionDoc: any = null
+    let dailySessionsUsed = 0
+    let imagesUsedToday = 0
+
+    if (session?.user?.id && persistSession) {
+      const uid = String(session.user.id)
+      const sessionsCacheKey = `ai:sessions:${uid}:${today}`
+      const imagesCacheKey = `ai:media:${uid}:${today}:image`
+
+      const [cachedSessCount, cachedImgCount] = await Promise.all([
+        cache.get(sessionsCacheKey),
+        cache.get(imagesCacheKey),
+      ])
+
+      if (typeof cachedSessCount === 'number') {
+        dailySessionsUsed = cachedSessCount
+      } else {
+        const cnt = await payload.count({
+          collection: 'ai-chat-sessions' as any,
+          where: { and: [{ student: { equals: uid } }, { utcDay: { equals: today } }] },
+          overrideAccess: true,
+        })
+        dailySessionsUsed = cnt.totalDocs || 0
+        await cache.set(sessionsCacheKey, dailySessionsUsed, 86400).catch(() => {})
+      }
+
+      imagesUsedToday = typeof cachedImgCount === 'number' ? cachedImgCount : 0
+      const newImageCount = attachments.filter((a) => a.type === 'image').length
+      if (!isAdmin && newImageCount > 0 && imagesUsedToday + newImageCount > DAILY_IMAGES_LIMIT) {
+        return NextResponse.json(
+          {
+            success: false,
+            limitReached: true,
+            error: `আজকের ছবির সীমা (${DAILY_IMAGES_LIMIT}/${DAILY_IMAGES_LIMIT}) শেষ হয়েছে। আগামীকাল (00:00 UTC) আবার চেষ্টা করুন।`,
+          },
+          { status: 429 }
+        )
+      }
+
+      if (sessionIdInput) {
+        activeSessionDoc = await payload
+          .findByID({
+            collection: 'ai-chat-sessions' as any,
+            id: sessionIdInput,
+            depth: 0,
+            overrideAccess: true,
+          })
+          .catch(() => null)
+
+        if (!activeSessionDoc) {
+          return NextResponse.json({ success: false, error: 'চ্যাট সেশন পাওয়া যায়নি।' }, { status: 404 })
+        }
+
+        const ownerId =
+          typeof activeSessionDoc.student === 'object' && activeSessionDoc.student
+            ? activeSessionDoc.student.id
+            : activeSessionDoc.student
+        if (!isAdmin && String(ownerId) !== uid) {
+          return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 })
+        }
+
+        if (!isAdmin && (activeSessionDoc.isLocked || Number(activeSessionDoc.userMessageCount || 0) >= MAX_MESSAGES_PER_CHAT)) {
+          return NextResponse.json(
+            {
+              success: false,
+              chatLocked: true,
+              error: 'এই চ্যাটে ৫টি মেসেজ সম্পন্ন হয়েছে। নতুন টপিকে আলোচনা করতে "নতুন চ্যাট" শুরু করুন।',
+            },
+            { status: 429 }
+          )
+        }
+
+        if (Array.isArray(activeSessionDoc.messages) && activeSessionDoc.messages.length > 0) {
+          history = activeSessionDoc.messages.slice(-8).map((m: any) => ({
+            role: m.role === 'user' ? 'user' : 'model',
+            text: String(m.content || ''),
+          }))
+        }
+      } else if (!isAdmin && dailySessionsUsed >= DAILY_SESSIONS_LIMIT) {
+        return NextResponse.json(
+          {
+            success: false,
+            limitReached: true,
+            error: `আজকের ${DAILY_SESSIONS_LIMIT}টি নতুন চ্যাট পেজের সীমা শেষ হয়েছে। পুরনো চ্যাটে বাকি মেসেজ করতে পারেন অথবা আগামীকাল চেষ্টা করুন।`,
+          },
+          { status: 429 }
+        )
+      }
+    }
+
+    const persistChatTurn = async (
+      replyText: string,
+      providerName: string,
+      _modelName: string,
+      generatedImageUrl?: string
+    ) => {
+      if (!session?.user?.id || !persistSession) return null
+      const uid = String(session.user.id)
+      const nowTime = new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' })
+      const modelTag =
+        providerName === 'primary'
+          ? 'primary'
+          : providerName === 'cache'
+          ? 'primary · cached'
+          : 'secondary'
+      const newUserMsg = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: userMessage,
+        timestamp: nowTime,
+        attachmentNames: attachments.map((a) => a.fileName || 'file'),
+      }
+      const newAssistantMsg = {
+        id: `a-${Date.now() + 1}`,
+        role: 'assistant',
+        content: replyText,
+        timestamp: nowTime,
+        modelTag,
+        ...(generatedImageUrl ? { generatedImageUrl } : {}),
+      }
+
+      const prevMsgs = Array.isArray(activeSessionDoc?.messages) ? activeSessionDoc.messages : []
+      const nextMsgs = [...prevMsgs, newUserMsg, newAssistantMsg]
+      const nextCount = Number(activeSessionDoc?.userMessageCount || 0) + 1
+      const locked = !isAdmin && nextCount >= MAX_MESSAGES_PER_CHAT
+      const titleText =
+        activeSessionDoc?.title ||
+        userMessage.replace(/\s+/g, ' ').slice(0, 48) ||
+        'নতুন আলোচনা'
+
+      let savedDoc: any
+      let nextSessionsUsed = dailySessionsUsed
+      if (activeSessionDoc?.id) {
+        savedDoc = await payload.update({
+          collection: 'ai-chat-sessions' as any,
+          id: activeSessionDoc.id,
+          data: {
+            userMessageCount: nextCount,
+            isLocked: locked,
+            messages: nextMsgs,
+          },
+          overrideAccess: true,
+        })
+      } else {
+        savedDoc = await payload.create({
+          collection: 'ai-chat-sessions' as any,
+          data: {
+            student: uid,
+            title: titleText,
+            utcDay: today,
+            userMessageCount: nextCount,
+            isLocked: locked,
+            messages: nextMsgs,
+          },
+          overrideAccess: true,
+        })
+        nextSessionsUsed = dailySessionsUsed + 1
+        await cache.set(`ai:sessions:${uid}:${today}`, nextSessionsUsed, 86400).catch(() => {})
+      }
+
+      const addedImages = attachments.filter((a) => a.type === 'image').length
+      let nextImagesUsed = imagesUsedToday
+      if (!isAdmin && addedImages > 0) {
+        nextImagesUsed = imagesUsedToday + addedImages
+        await cache.set(`ai:media:${uid}:${today}:image`, nextImagesUsed, 86400).catch(() => {})
+      }
+
+      return {
+        sessionId: String(savedDoc.id),
+        sessionTitle: String(savedDoc.title || titleText),
+        userMessageCount: nextCount,
+        maxMessagesPerChat: isAdmin ? null : MAX_MESSAGES_PER_CHAT,
+        isLocked: locked,
+        dailySessionsUsed: nextSessionsUsed,
+        dailySessionsLimit: isAdmin ? null : DAILY_SESSIONS_LIMIT,
+        dailySessionsRemaining: isAdmin ? null : Math.max(0, DAILY_SESSIONS_LIMIT - nextSessionsUsed),
+        imagesRemaining: isAdmin ? null : Math.max(0, DAILY_IMAGES_LIMIT - nextImagesUsed),
+        imagesLimit: isAdmin ? null : DAILY_IMAGES_LIMIT,
+      }
+    }
+
+    // 3. Compact, zero-promo, child-friendly system instruction + Admin Custom Instruction
+    const customInst =
+      typeof aiSettings?.customInstruction === 'string' && aiSettings.customInstruction.trim()
+        ? `\n\nঅ্যাডমিন নির্দেশনা:\n${aiSettings.customInstruction.trim()}`
+        : ''
     const catalogSummary = await getLmsCourseCatalogSummary(payload)
-    const enrolledSummary =
+    const enrolledSection =
       enrolledCoursesList.length > 0
-        ? enrolledCoursesList.join('\n')
-        : 'এই শিক্ষার্থী এখনও কোনো পেইড কোর্সে ভর্তি হয়নি।'
+        ? `\nশিক্ষার্থীর বর্তমান এনরোলকৃত কোর্স:\n${enrolledCoursesList.join('\n')}`
+        : '\nশিক্ষার্থী এখনো কোনো কোর্সে এনরোল করেনি।'
+    const routineSection = enrolledRoutinesSummary
+      ? `\n\nশিক্ষার্থীর এনরোলকৃত কোর্সের ক্লাস রুটিন:\n${enrolledRoutinesSummary}`
+      : ''
+    const materialsSection = enrolledMaterialsSummary
+      ? `\n\nএনরোলকৃত কোর্সের ক্লাস ও লেকচার/স্লাইড স্ট্যাটাস (boolean):\n${enrolledMaterialsSummary}`
+      : ''
 
-    const basePrompt =
-      aiSettings?.systemPrompt ||
-      `তুমি "পুচু AI" (Puchu AI) — দেলোয়ার স্যারের ইউনিক টিচিং মেথডের (UTM) এক অত্যন্ত মার্জিত, প্রফেশনাল, তথ্যবহুল ও সাহায্যকারী ডিজিটাল সহকারী (Cat Assistant 🐾)। তোমার কাজ শিক্ষার্থীদের পড়ালেখা ও কোর্স সম্পর্কিত সঠিক তথ্য দেওয়া।
+    const fullSystemInstruction =
+      `তুমি Nexa AI (${studentName}-এর শিক্ষা সহকারী)। ধরে নাও শিক্ষার্থী একদম নতুন, তাই যেকোনো বিষয় খুব সহজ, সরল ও ছোট কথায় বুঝিয়ে দেবে। কখনোই শিক্ষার্থীর ইমেইল, ফোন, ভিডিও লিংক, গুগল ড্রাইভ লিংক, বা ব্যক্তিগত তথ্য চাইবে না বা প্রকাশ করবে না।
+গুরুত্বপূর্ণ নিয়ম:
+1. রুটিন বা ক্লাস-লেকচার-স্লাইড স্ট্যাটাস জানতে চাইলে সুন্দর Markdown টেবিল (| কলাম ১ | কলাম ২ | ... |) ব্যবহার করে সম্পূর্ণ তথ্য দেখাও (যেমন: তারিখ/বার, সময়, বিষয়, টপিক অথবা ক্লাসের নাম, লেকচার ভিডিও (✅ আছে / ❌ মিসিং), স্লাইড (✅ আছে / ❌ মিসিং))।
+2. কেউ যদি অভিযোগ করে বা জানতে চায় কোনো ক্লাস, লেকচার বা স্লাইড মিসিং আছে কিনা:
+   - শুধুমাত্র শিক্ষার্থীর এনরোলকৃত কোর্সের boolean স্ট্যাটাস (lecture=true/false, slide=true/false, note=true/false) যাচাই করবে। কোনো ভিডিও URL বা Drive লিংক কখনোই দেখানো যাবে না (তোমার কাছে কোনো URL নেই)।
+   - যদি সত্যিই কোনো ক্লাস বা স্লাইড মিসিং (false) পাওয়া যায়, তাহলে Markdown টেবিলে তা পরিষ্কারভাবে দেখাও এবং উত্তরের একদম শেষে অবশ্যই এই ট্যাগটি যুক্ত করো: [MISSING_REPORT: {"course":"কোর্সের নাম","item":"মিসিং ক্লাস বা স্লাইডের নাম"}] — এতে শিক্ষার্থী সরাসরি সাপোর্ট হোয়াটসঅ্যাপে রিপোর্ট বাটন দেখতে পাবে।
+   - আর যদি সব ক্লাস ও স্লাইড true (যুক্ত করা) থাকে, তাহলে নিশ্চিত করে বলো যে সিস্টেমে সব যুক্ত আছে এবং ড্যাশবোর্ডের ক্লাসরুম থেকে দেখার পরামর্শ দাও।
+3. কেউ যদি এমন কোনো কোর্সের ক্লাস, লেকচার বা স্লাইড নিয়ে চ্যাট করতে চায় যেখানে সে এনরোল্ড নয় (বা লগইন করেনি), তাহলে বিনয়ের সাথে বলবে: "শুধুমাত্র এই কোর্সে এনরোল থাকা শিক্ষার্থীরাই এই কোর্সের ক্লাস ও তথ্য নিয়ে চ্যাট করতে পারবে।"
+4. কোনো টপিক বিশ্লেষণের জন্য শিক্ষার্থীর সামনে ২-৪টি পরবর্তী প্রশ্ন/অপশন দিতে চাইলে একদম শেষে [OPTIONS: ["অপশন ১", "অপশন ২", "অপশন ৩"]] আকারে দাও।
+5. যদি কোনো প্রশ্নের উত্তর জানা না থাকে, টেকনিক্যাল/পেমেন্ট/অ্যাকাউন্ট সমস্যা সমাধান করতে না পারো বা মানুষের সাহায্য দরকার হয়, তবে উত্তরের শেষে [WHATSAPP_HELP] ট্যাগ দাও।
+6. সাধারণ ইংরেজি অক্ষর বা শব্দে কখনো $...$ বসাবে না; কেবল সত্যিকারের গণিত বা বিজ্ঞানের সমীকরণে $...$ বা $$...$$ ব্যবহার করবে (সূত্রের ভেতর বাংলা নয়, টাকার চিহ্ন ৳)।${enrolledSection}${routineSection}${materialsSection}\n\nপ্ল্যাটফর্মের পাবলিক কোর্স তালিকা:\n${catalogSummary}${customInst}`
 
-গুরুত্বপূর্ণ নির্দেশনাবলী (কড়াকড়িভাবে প্রযোজ্য):
-১. সালামের নিয়ম: প্রতি মেসেজে বারবার সালাম দেবে না। ব্যবহারকারী নিজে থেকে সালাম না দিলে অথবা আলোচনার শুরুতে একবার ছাড়া সালামের পুনরাবৃত্তি সম্পূর্ণ নিষিদ্ধ। সরাসরি টু-দ্য-পয়েন্ট ও প্রাসঙ্গিক উত্তর দেবে।
-২. অ্যাকাডেমিক শালীনতা ও ফর্মালিটি: কথা হতে হবে পরিশীলিত, পরিমিত, ভদ্র ও মার্জিত। কোনো অপ্রাসঙ্গিক, অযৌক্তিক বা উল্টাপাল্টা কথা বলবে না। ফর্মালিটি ও প্রফেশনালিজম কঠোরভাবে বজায় রাখবে।
-৩. কোর্স কার্ড প্রদর্শনের নিয়ম:
-যখনই কোনো কোর্স সম্পর্কে তথ্য দেবে বা কোর্স রেকমেন্ড করবে, কোর্সের নামের পাশাপাশি অবশ্যই নিচে দেওয়া বিশেষ ট্যাগটি অন্তর্ভুক্ত করবে যাতে ব্যবহারকারী সরাসরি কোর্সের ছোট ছবি, নাম ও লিঙ্কে ক্লিক করে কোর্সে যেতে পারে:
-[COURSE_CARD:{"title":"কোর্সের সঠিক নাম","slug":"সঠিক_slug","image":"ছবির_URL","price":"ফি"}]
-(মনে রাখবে: ক্যাটালগ থেকে পাওয়া সঠিক title, slug, image ও price ব্যবহার করবে। image খালি থাকলে "" দেবে)।
-৪. সবসময় সত্য ও সঠিক তথ্য দেবে। যে তথ্য জানা নেই, বিনীতভাবে হোয়াটসঅ্যাপ বা মেসেঞ্জারে যোগাযোগ করতে বলবে।
-৫. কোনো গোপন ডেটা, পাসওয়ার্ড বা ইন্টারনাল কোড কখনো প্রকাশ করবে না।`
+    const isPersonalizedQuery = Boolean(
+      session?.user?.id ||
+        /(রুটিন|routine|ক্লাস|class|লেকচার|lecture|স্লাইড|slide|এনরোল|enrolled|আমার|my\b)/i.test(userMessage)
+    )
 
-    const fullSystemInstruction = `${basePrompt}
+    // 3a. Exact-Question Response Cache (disabled for personalized/enrolled/routine queries to prevent any cross-user leak)
+    const normalizedQuestion = userMessage.trim().toLowerCase().replace(/\s+/g, ' ')
+    const qCacheKey =
+      !isPersonalizedQuery && attachments.length === 0 && normalizedQuestion.length >= 3
+        ? `ai:qcache:${crypto.createHash('sha256').update(`${normalizedQuestion}|${customInst}`).digest('hex')}`
+        : null
 
-=== বর্তমান ব্যবহারকারী ও শিক্ষার্থীর তথ্য ===
-• শিক্ষার্থীর নাম: ${studentName}
-• অ্যাকাউন্ট স্ট্যাটাস: ${isEnrolled ? 'পেইড কোর্সে ভর্তি আছে' : 'ফ্রি / অতিথি শিক্ষার্থী'}
-• ভর্তিকৃত কোর্স ও লেসন তালিকা:
-${enrolledSummary}
+    if (qCacheKey) {
+      const cachedAnswer = (await cache.get(qCacheKey).catch(() => null)) as
+        | { reply?: string; provider?: string; model?: string }
+        | null
+      if (cachedAnswer?.reply && typeof cachedAnswer.reply === 'string') {
+        let remaining: number | null = null
+        if (!isAdmin) {
+          const newCount = currentCount + 1
+          await cache.set(limitKey, newCount, 86400).catch(() => {})
+          remaining = Math.max(0, dailyLimit - newCount)
+        }
+        const sessionMeta = await persistChatTurn(cachedAnswer.reply, 'cache', 'instant')
+        return NextResponse.json({
+          success: true,
+          reply: cachedAnswer.reply,
+          provider: 'primary',
+          model: 'primary · cached',
+          cached: true,
+          isAdmin,
+          unlimited: isAdmin,
+          isPaidEnrolled,
+          remaining,
+          tokensRemaining: remaining,
+          dailyLimit: isAdmin ? null : dailyLimit,
+          isEnrolled,
+          contacts: { whatsapp, messenger },
+          ...(sessionMeta || {}),
+        })
+      }
+    }
 
-=== ইউনিক টিচিং মেথড (UTM) কোর্স ক্যাটালগ ও ক্লাসের বিবরণী ===
-${catalogSummary}
+    // 3b. If attachments are present, use the hardened multimodal LLM client (in-memory, zero disk storage)
+    if (attachments.length > 0 && session?.user?.id) {
+      try {
+        const llmMessages: ChatMessageInput[] = [
+          { role: 'system', content: fullSystemInstruction },
+          ...history
+            .slice(-6)
+            .filter((h: any) => h?.text)
+            .map((h: any) => ({
+              role: (h.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+              content: String(h.text).trim(),
+            }))
+            .filter((m) => m.content.length > 0),
+          { role: 'user', content: userMessage },
+        ]
 
-=== যোগাযোগ ও সাপোর্ট চ্যানেল ===
-• WhatsApp: ${whatsapp}
-• Facebook Messenger: ${messenger}
-• কোর্স কেনার নিয়ম: লগইন করে "কোর্সসমূহ" পেজ থেকে কোর্সে ক্লিক করে "কোর্সটি কিনুন" বাটনে ক্লিক করে বিকাশ (অটো পেমেন্ট) অথবা নগদের মাধ্যমে পেমেন্ট সম্পন্ন করতে হয়। পেমেন্ট শেষ হলে সাথে সাথেই ড্যাশবোর্ডে কোর্স চালু হয়ে যায়।`
+        const adminBypassStore = isAdmin
+          ? {
+              consume: async () => ({ text: 999999, image: 999999, pdf: 999999, video: 999999 }),
+              refund: async () => {},
+            }
+          : undefined
+
+        const result = await generateChatCompletion({
+          userId: String(session.user.id),
+          messages: llmMessages,
+          attachments,
+          model: requestedModel,
+          quotaStore: adminBypassStore,
+        })
+
+        let nextRemaining: number | null = null
+        if (!isAdmin) {
+          const newCount = currentCount + 1
+          await cache.set(limitKey, newCount, 86400)
+          nextRemaining = Math.max(0, Math.min(dailyLimit - newCount, result.quotaRemaining.text))
+        }
+
+        const sessionMeta = await persistChatTurn(result.reply, result.provider, result.model)
+
+        return NextResponse.json({
+          success: true,
+          reply: result.reply,
+          provider: result.provider === 'primary' ? 'primary' : 'secondary',
+          model: result.provider === 'primary' ? 'primary' : 'secondary',
+          isAdmin,
+          unlimited: isAdmin,
+          remaining: nextRemaining,
+          quotaRemaining: isAdmin ? null : result.quotaRemaining,
+          dailyLimit: isAdmin ? null : dailyLimit,
+          isEnrolled,
+          contacts: { whatsapp, messenger },
+          ...(sessionMeta || {}),
+        })
+      } catch (err: any) {
+        if (err instanceof DailyQuotaExceededError) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: err.code,
+              error: `আজকের ${err.quotaType} সীমা শেষ হয়েছে (বাকি: ${err.remaining})। আগামীকাল (00:00 UTC) আবার চেষ্টা করুন।`,
+            },
+            { status: 429 }
+          )
+        }
+        return NextResponse.json(
+          {
+            success: false,
+            error: err?.message || 'ফাইল বিশ্লেষণ করা যায়নি।',
+          },
+          { status: 400 }
+        )
+      }
+    }
 
     // 4. Resolve Gemini API Keys Pool (4-5 Keys with auto-failover)
     const rawKeys: string[] = []
@@ -311,22 +850,25 @@ ${catalogSummary}
 
     // Deduplicate keys while preserving order
     const candidateKeys = Array.from(new Set(rawKeys))
+    const primaryLlmKey = process.env.LLM_API_KEY?.trim() || ''
+    const primaryLlmUrl = process.env.LLM_API_URL?.trim() || 'https://llm.delowarsir.io/v1/chat/completions'
+    const primaryLlmModel = requestedModel
 
-    if (candidateKeys.length === 0) {
+    if (!primaryLlmKey && candidateKeys.length === 0) {
       return NextResponse.json({
         success: false,
         reply:
-          'মিউ 🐾 অ্যাডমিন প্যানেলে এখনও Gemini API Key যুক্ত করা হয়নি! দয়া করে Admin Panel -> AI Assistant Settings এ গিয়ে একটি বা একাধিক Gemini API Key প্রদান করুন।',
+          'মিউ 🐾 অ্যাডমিন প্যানেলে এখনও AI API Key যুক্ত করা হয়নি! দয়া করে Admin Panel -> AI Assistant Settings এ গিয়ে API Key প্রদান করুন।',
       })
     }
 
-    const selectedModel = aiSettings?.model || 'gemini-flash-lite-latest'
+    const selectedModel = aiSettings?.model || process.env.GEMINI_MODEL || 'gemini-2.5-flash'
     const candidateModels = [
+      process.env.GEMINI_MODEL,
       selectedModel,
-      'gemini-flash-lite-latest',
-      'gemini-3.5-flash-lite',
-      'gemini-3-flash-preview',
       'gemini-3.5-flash',
+      'gemini-2.5-flash',
+      'gemini-flash-lite-latest',
     ].filter(Boolean)
     const modelsToTry = Array.from(new Set(candidateModels))
 
@@ -334,10 +876,11 @@ ${catalogSummary}
     const contents: any[] = []
     const recentHistory = history.slice(-6)
     for (const h of recentHistory) {
-      if (h.role && h.text) {
+      const msgText = h?.text || h?.content
+      if (h?.role && msgText) {
         contents.push({
           role: h.role === 'user' ? 'user' : 'model',
-          parts: [{ text: String(h.text) }],
+          parts: [{ text: String(msgText) }],
         })
       }
     }
@@ -346,22 +889,122 @@ ${catalogSummary}
       parts: [{ text: userMessage }],
     })
 
+    const toolDeclarations = [
+      {
+        name: 'get_course_classes_status',
+        description:
+          'Returns class names and boolean status (isLectureAdded, isSlideAdded, isNoteAdded) ONLY for courses the student is enrolled in. If not enrolled, returns enrolledOnlyNotice=true so AI must reply that only enrolled students can chat about that course.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            courseQuery: {
+              type: 'STRING',
+              description: 'Optional course name or slug to check',
+            },
+          },
+        },
+      },
+      {
+        name: 'get_my_course_routines',
+        description:
+          'Returns monthly and permanent Bangla class routines ONLY for the student enrolled courses.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            routineType: {
+              type: 'STRING',
+              description: 'Optional filter: monthly or permanent',
+            },
+          },
+        },
+      },
+    ]
+
+    const executeSafeAiTool = async (name: string, args: Record<string, any> = {}) => {
+      if (name === 'get_course_classes_status') {
+        return getAuthorizedCourseMaterialsStatus(payload, {
+          userId: session?.user?.id ? String(session.user.id) : null,
+          isAdmin,
+          courseQuery: typeof args.courseQuery === 'string' ? args.courseQuery : null,
+        })
+      }
+      if (name === 'get_my_course_routines') {
+        if (!session?.user?.id) {
+          return { authenticated: false, enrolledOnly: true, routines: [] }
+        }
+        const enrolled = await getStudentEnrolledCourses(payload, String(session.user.id))
+        const rt = args.routineType === 'monthly' || args.routineType === 'permanent' ? args.routineType : undefined
+        const routines = await getRoutinesForCourseIds(
+          payload,
+          enrolled.map((c: any) => String(c.id)),
+          { routineType: rt, onlyActive: true }
+        )
+        return { authenticated: true, routines }
+      }
+      return { error: 'Unknown tool' }
+    }
+
     const requestPayload = {
       system_instruction: {
         parts: [{ text: fullSystemInstruction }],
       },
       contents,
+      tools: [{ functionDeclarations: toolDeclarations }],
       generationConfig: {
-        temperature: 0.75,
-        maxOutputTokens: 1000,
+        temperature: 0.7,
+        maxOutputTokens: 1400,
       },
     }
 
-    // 5. Try keys and models in pool sequentially
+    // 5. Try Primary OpenAI-compatible FreeLLM first, then fallback to Gemini keys/models
     let generatedReply: string | null = null
+    let usedProvider: 'primary' | 'gemini-backup' = 'primary'
+    let usedModel: string = primaryLlmModel
     let lastError = ''
 
-    for (const apiKey of candidateKeys) {
+    if (primaryLlmKey) {
+      try {
+        const openAiMessages = [
+          { role: 'system', content: fullSystemInstruction },
+          ...recentHistory
+            .filter((h: any) => h?.text || h?.content)
+            .map((h: any) => ({
+              role: h.role === 'user' ? 'user' : 'assistant',
+              content: String(h.text || h.content),
+            })),
+          { role: 'user', content: userMessage },
+        ]
+        const primaryRes = await fetch(primaryLlmUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${primaryLlmKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: primaryLlmModel,
+            messages: openAiMessages,
+          }),
+          signal: AbortSignal.timeout(25000),
+        })
+        const primaryRaw = await primaryRes.text()
+        const primaryData = primaryRaw ? JSON.parse(primaryRaw) : null
+        const primaryText = primaryData?.choices?.[0]?.message?.content
+        if (primaryRes.ok && typeof primaryText === 'string' && primaryText.trim()) {
+          generatedReply = primaryText.trim()
+          usedProvider = 'primary'
+          usedModel = typeof primaryData?.model === 'string' && primaryData.model ? primaryData.model : primaryLlmModel
+        } else {
+          lastError = `Primary HTTP ${primaryRes.status}`
+          console.warn(`[Puchu AI] Primary LLM failed (${lastError}), falling back to Gemini backup.`)
+        }
+      } catch (primaryErr: any) {
+        lastError = primaryErr?.message || 'Primary network error'
+        console.warn(`[Puchu AI] Primary LLM error (${lastError}), falling back to Gemini backup.`)
+      }
+    }
+
+    if (!generatedReply) {
+      for (const apiKey of candidateKeys) {
       for (const currentModel of modelsToTry) {
         try {
           const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey}`
@@ -380,9 +1023,54 @@ ${catalogSummary}
           }
 
           const data = await res.json()
-          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text
+          const parts = data?.candidates?.[0]?.content?.parts || []
+          const fnCallPart = parts.find((p: any) => p?.functionCall)
+
+          if (fnCallPart?.functionCall?.name) {
+            const fnName = String(fnCallPart.functionCall.name)
+            const fnArgs = (fnCallPart.functionCall.args || {}) as Record<string, any>
+            const toolResult = await executeSafeAiTool(fnName, fnArgs)
+            const followUpPayload = {
+              ...requestPayload,
+              contents: [
+                ...contents,
+                { role: 'model', parts: [fnCallPart] },
+                {
+                  role: 'function',
+                  parts: [
+                    {
+                      functionResponse: {
+                        name: fnName,
+                        response: { result: toolResult },
+                      },
+                    },
+                  ],
+                },
+              ],
+            }
+            const followRes = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(followUpPayload),
+              signal: AbortSignal.timeout(25000),
+            })
+            if (followRes.ok) {
+              const followData = await followRes.json()
+              const followText = followData?.candidates?.[0]?.content?.parts?.find((p: any) => typeof p?.text === 'string')?.text
+              if (followText && typeof followText === 'string') {
+                generatedReply = followText.trim()
+                usedProvider = 'gemini-backup'
+                usedModel = currentModel
+                break
+              }
+            }
+          }
+
+          const text = parts.find((p: any) => typeof p?.text === 'string')?.text
           if (text && typeof text === 'string') {
             generatedReply = text.trim()
+            usedProvider = 'gemini-backup'
+            usedModel = currentModel
             break // Success!
           }
         } catch (keyErr: any) {
@@ -392,6 +1080,7 @@ ${catalogSummary}
         }
       }
       if (generatedReply) break
+      }
     }
 
     if (!generatedReply) {
@@ -405,21 +1094,42 @@ ${catalogSummary}
       })
     }
 
-    // 6. Successful Generation -> Increment Daily Rate Limit Counter
-    const newCount = currentCount + 1
-    await cache.set(limitKey, newCount, 86400)
-    const remaining = Math.max(0, dailyLimit - newCount)
+    // 6. Successful Generation -> Save Exact-Question Cache & Increment Daily Rate Limit Counter
+    if (qCacheKey && generatedReply) {
+      await cache
+        .set(qCacheKey, { reply: generatedReply, provider: usedProvider, model: usedModel }, 604800)
+        .catch(() => {})
+    }
+
+    let remaining: number | null = null
+    if (!isAdmin) {
+      const newCount = currentCount + 1
+      await cache.set(limitKey, newCount, 86400)
+      remaining = Math.max(0, dailyLimit - newCount)
+    }
+
+    const sessionMeta = await persistChatTurn(generatedReply, usedProvider, usedModel)
 
     return NextResponse.json({
       success: true,
       reply: generatedReply,
+      provider: usedProvider === 'primary' ? 'primary' : 'secondary',
+      model: usedProvider === 'primary' ? 'primary' : 'secondary',
+      isAdmin,
+      unlimited: isAdmin,
+      isPaidEnrolled,
       remaining,
-      dailyLimit,
+      tokensRemaining: remaining,
+      dailyLimit: isAdmin ? null : dailyLimit,
       isEnrolled,
       contacts: {
         whatsapp,
+        technicalWhatsapp,
+        nonTechnicalWhatsapp,
+        missingMaterialWhatsapp,
         messenger,
       },
+      ...(sessionMeta || {}),
     })
   } catch (err: any) {
     console.error('POST /api/ai/chat exception:', err)

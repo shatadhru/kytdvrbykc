@@ -8,6 +8,7 @@ import { ShoppingBag, Check, Loader2, GraduationCap } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCartDrawer } from './cart-drawer-context'
 import { cn } from '@/lib/utils'
+import { trackAddToCart } from '@/lib/analytics/track'
 
 export interface AddToCartButtonProps {
   /**
@@ -138,7 +139,7 @@ export function AddToCartButton({
     e.preventDefault()
     e.stopPropagation()
 
-    if (!productId || isAdding || isLoading) return
+    if (!productId || isAdding) return
 
     // Prevent duplicate course in cart (Requirement 7)
     const isAlreadyInCart = cart?.items?.some((item: any) => {
@@ -166,6 +167,7 @@ export function AddToCartButton({
       )
 
       setJustAdded(true)
+      trackAddToCart(productId)
       toast.success(
         productTitle ? `"${productTitle}" কার্টে যুক্ত হয়েছে` : 'কোর্সটি সফলভাবে কার্টে যুক্ত হয়েছে'
       )
@@ -188,7 +190,14 @@ export function AddToCartButton({
     }
   }
 
-  const effectiveLoading = isAdding || isLoading
+  const effectiveLoading = isAdding
+  const isInCart = Boolean(
+    cart?.items?.some((item: any) => {
+      const prodId = typeof item.product === 'object' && item.product ? item.product.id : item.product
+      return String(prodId) === String(productId)
+    })
+  )
+  const showAddedState = isInCart || justAdded
 
   if (iconOnly) {
     return (
@@ -197,12 +206,17 @@ export function AddToCartButton({
         size={size === 'default' ? 'icon' : size}
         onClick={handleAddToCart}
         disabled={disabled || effectiveLoading}
-        className={cn('rounded-xl transition-all cursor-pointer', effectiveLoading && 'pointer-events-none opacity-80', className)}
+        className={cn(
+          'rounded-xl transition-all cursor-pointer',
+          effectiveLoading && 'pointer-events-none opacity-80',
+          showAddedState && 'bg-emerald-600/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400',
+          className
+        )}
         aria-label={`কার্টে যোগ করুন: ${productTitle || 'কোর্স'}`}
       >
         {effectiveLoading ? (
           <Loader2 className="size-4 animate-spin text-primary" />
-        ) : justAdded ? (
+        ) : showAddedState ? (
           <Check className="size-4 text-emerald-500 animate-in zoom-in" />
         ) : (
           <ShoppingBag className="size-4" />
@@ -218,23 +232,23 @@ export function AddToCartButton({
       onClick={handleAddToCart}
       disabled={disabled || effectiveLoading}
       className={cn(
-        'gap-2 rounded-xl font-semibold transition-all shadow-xs cursor-pointer',
+        'gap-1.5 rounded-xl font-semibold transition-all shadow-xs cursor-pointer',
         effectiveLoading && 'pointer-events-none opacity-80',
         variant === 'default' &&
-          !justAdded &&
+          !showAddedState &&
           'bg-primary hover:bg-primary/90 text-primary-foreground',
-        justAdded && 'bg-emerald-600 hover:bg-emerald-700 text-white',
+        showAddedState && 'bg-emerald-600 hover:bg-emerald-700 text-white',
         className
       )}
     >
       {effectiveLoading ? (
         <Loader2 className="size-4 animate-spin" />
-      ) : justAdded ? (
+      ) : showAddedState ? (
         <Check className="size-4 animate-in zoom-in" />
       ) : (
         showIcon && <ShoppingBag className="size-4" />
       )}
-      <span>{justAdded ? 'যুক্ত হয়েছে!' : text}</span>
+      <span>{showAddedState ? 'কার্টে যুক্ত হয়েছে' : text}</span>
     </Button>
   )
 }

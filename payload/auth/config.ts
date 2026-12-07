@@ -58,11 +58,12 @@ export const betterAuthOptions: Partial<BetterAuthOptions> = {
 
   account: {
     accountLinking: {
-      enabled: true, // default
-      trustedProviders: ["google"], // optional: auto-link even if email not verified
-      disableImplicitLinking: false, // allow implicit linking for trusted providers (e.g. Google)
-      allowDifferentEmails: false, // allow linking accounts with different emails
-      updateUserInfoOnLink: true, // update user profile when linking
+      enabled: true,
+      trustedProviders: ["google"], // auto-link Google for existing email/password users
+      disableImplicitLinking: false,
+      requireLocalEmailVerified: false, // allow linking when local email/password user hasn't verified email yet
+      allowDifferentEmails: false,
+      updateUserInfoOnLink: true,
       allowUnlinkingAll: false, // prevent unlinking the last account
     },
   },

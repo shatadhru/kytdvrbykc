@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer"
 import { SiteConfig } from "@/config/site"
+import { sendEmail as sendPulseEmail } from "@/lib/sendpulse"
 import { getResetPasswordEmailTemplate } from "./templates/reset-password"
 import { getVerifyEmailTemplate } from "./templates/verify-email"
 import { getPasswordChangedEmailTemplate } from "./templates/password-changed"
@@ -8,17 +9,21 @@ import { getOrderInvoiceEmailTemplate, type OrderInvoiceTemplateProps } from "./
 
 // Create or get nodemailer SMTP transporter dynamically with trimmed credentials
 export function getTransporter() {
-  const host = (process.env.SMTP_HOST || "smtp.example.com").trim()
-  const port = Number(process.env.SMTP_PORT) || 587
-  const isSecure = process.env.SMTP_SECURE === "true" || port === 465
+  const user = process.env.SMTP_USER?.trim()
+  const rawHost = process.env.SMTP_HOST?.trim()
+  const host = rawHost || (user?.toLowerCase().endsWith("@gmail.com") ? "smtp.gmail.com" : "smtp.example.com")
+  const port = Number(process.env.SMTP_PORT) || 465
+  const isSecure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465
+  const rawPass = process.env.SMTP_PASS?.trim()
+  const pass = host.includes("gmail.com") ? rawPass?.replace(/\s+/g, "") : rawPass
 
   return nodemailer.createTransport({
     host,
     port,
     secure: isSecure,
     auth: {
-      user: process.env.SMTP_USER?.trim(),
-      pass: process.env.SMTP_PASS?.trim(),
+      user,
+      pass,
     },
     tls: {
       rejectUnauthorized: false,
@@ -39,6 +44,7 @@ export interface SendEmailOptions {
 
 /**
  * Generic email sending function
+ * Uses configured SMTP (e.g. Gmail SMTP) first, then SendPulse fallback if configured.
  */
 export async function sendEmail({
   to,
@@ -47,36 +53,58 @@ export async function sendEmail({
   text,
   from,
 }: SendEmailOptions) {
-  const defaultFrom =
-    process.env.SMTP_FROM ||
-    `"${SiteConfig.site.name || "NextLoad"}" <noreply@example.com>`
+  const smtpUser = process.env.SMTP_USER?.trim()
+  const smtpPass = process.env.SMTP_PASS?.trim()
 
-  // In development, if SMTP credentials are not configured, log to console for debugging
-  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    console.log("----------------------------------------")
-    console.log("📨 [DEV EMAIL SIMULATION]")
-    console.log(`To: ${to}`)
-    console.log(`Subject: ${subject}`)
-    if (text) console.log(`Text: ${text}`)
-    console.log("----------------------------------------")
+  if (smtpUser && smtpPass) {
+    const defaultFrom =
+      process.env.SMTP_FROM ||
+      `"${SiteConfig.site.name || "Unique Teaching Method"}" <${smtpUser}>`
+
+    try {
+      const activeTransporter = getTransporter()
+      const info = await activeTransporter.sendMail({
+        from: from || defaultFrom,
+        to,
+        subject,
+        text,
+        html,
+      })
+
+      console.log(`Email sent via SMTP to ${to}: ${info.messageId}`)
+      return { success: true, messageId: info.messageId }
+    } catch (error: any) {
+      console.error("Failed to send email via SMTP:", error)
+      return { success: false, error: error?.message || "Failed to send email via SMTP" }
+    }
   }
 
-  try {
-    const activeTransporter = getTransporter()
-    const info = await activeTransporter.sendMail({
-      from: from || defaultFrom,
-      to,
-      subject,
-      text,
-      html,
-    })
-
-    console.log(`Email sent to ${to}: ${info.messageId}`)
-    return { success: true, messageId: info.messageId }
-  } catch (error: any) {
-    console.error("Failed to send email:", error)
-    return { success: false, error: error?.message || "Failed to send email" }
+  // Fallback: SendPulse REST API if SMTP is not configured
+  if (process.env.SENDPULSE_API_KEY?.trim()) {
+    try {
+      const result = await sendPulseEmail({
+        to,
+        subject,
+        html: html || `<p>${text || ""}</p>`,
+        text: text || "",
+        ...(from ? { fromEmail: from } : {}),
+      })
+      const messageId = (result.data as { id?: string } | null)?.id || "sendpulse"
+      console.log(`Email sent via SendPulse to ${to}: ${messageId}`)
+      return { success: true, messageId }
+    } catch (error: any) {
+      console.error("Failed to send email via SendPulse:", error)
+      return { success: false, error: error?.message || "Failed to send email via SendPulse" }
+    }
   }
+
+  console.log("----------------------------------------")
+  console.log("📨 [DEV EMAIL SIMULATION]")
+  console.log(`To: ${to}`)
+  console.log(`Subject: ${subject}`)
+  if (text) console.log(`Text: ${text}`)
+  console.log("----------------------------------------")
+  return { success: true, messageId: "dev-simulation" }
 }
 
 /**

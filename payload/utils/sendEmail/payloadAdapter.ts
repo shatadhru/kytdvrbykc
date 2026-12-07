@@ -1,22 +1,22 @@
 import type { EmailAdapter } from "payload"
-import { transporter } from "./index"
+import { getTransporter } from "./index"
 import { SiteConfig } from "@/config/site"
 
 /**
  * Custom Payload CMS 3.0 Email Adapter using Nodemailer
  */
 export const payloadEmailAdapter = (): EmailAdapter => ({ payload }) => {
-  const defaultFromName = SiteConfig.site.name || "NextLoad"
+  const defaultFromName = SiteConfig.site.name || "Unique Teaching Method"
+  const smtpUser = process.env.SMTP_USER?.trim()
   const defaultFromAddress =
     process.env.SMTP_FROM ||
-    `"${defaultFromName}" <noreply@${process.env.SMTP_DOMAIN || "example.com"}>`
+    (smtpUser ? `"${defaultFromName}" <${smtpUser}>` : `"${defaultFromName}" <noreply@${process.env.SMTP_DOMAIN || "example.com"}>`)
 
   return {
     name: "nodemailer",
     defaultFromAddress,
     defaultFromName,
     sendEmail: async (message) => {
-      // In development, log email sending attempt
       if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
         payload.logger.info({
           msg: `[PAYLOAD EMAIL DEV] To: ${message.to}, Subject: ${message.subject}`,
@@ -25,7 +25,7 @@ export const payloadEmailAdapter = (): EmailAdapter => ({ payload }) => {
 
       try {
         const from = message.from || defaultFromAddress
-        const result = await transporter.sendMail({
+        const result = await getTransporter().sendMail({
           from,
           to: message.to,
           subject: message.subject,

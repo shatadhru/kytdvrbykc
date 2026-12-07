@@ -116,6 +116,33 @@ export async function checkUserEnrollment(
       return true
     }
 
+    // 3. Archive course inheritance: check if enrolled in any parent course linking this as archive
+    const parentCourses = await payload.find({
+      collection: 'products',
+      where: { archiveCourses: { contains: cleanCourseId } },
+      limit: 20,
+      depth: 0,
+      overrideAccess: true,
+    })
+    if (parentCourses.docs.length > 0) {
+      const parentIds = parentCourses.docs.map((p: any) => cleanId(p.id)).filter(Boolean)
+      const archiveEnr = await payload.find({
+        collection: 'enrollments' as any,
+        where: {
+          and: [
+            { student: { equals: cleanUserId } },
+            { course: { in: parentIds } },
+            { status: { equals: 'active' } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+      })
+      if (archiveEnr.docs.length > 0) {
+        return true
+      }
+    }
+
     return false
   } catch (err) {
     console.error(`[Enrollment] Error checking enrollment for student ${cleanUserId}:`, err)

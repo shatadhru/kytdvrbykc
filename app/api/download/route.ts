@@ -60,6 +60,28 @@ function sanitizeAsciiFilename(name: string): string {
   return cleaned.length > 0 ? cleaned : 'material'
 }
 
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  'res.cloudinary.com',
+  'utmeducation.com',
+  'www.utmeducation.com',
+  'drive.google.com',
+  'docs.google.com',
+])
+
+function isAllowedDownloadUrl(raw: string): boolean {
+  if (raw.startsWith('/api/media/') || raw.startsWith('/media/')) {
+    return !raw.startsWith('//')
+  }
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase()
+    return ALLOWED_DOWNLOAD_HOSTS.has(host) || host.endsWith('.utmeducation.com')
+  } catch {
+    return false
+  }
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
@@ -68,6 +90,10 @@ export async function GET(req: NextRequest) {
 
     if (!rawUrl) {
       return NextResponse.json({ error: 'Missing file URL' }, { status: 400 })
+    }
+
+    if (!isAllowedDownloadUrl(rawUrl)) {
+      return NextResponse.json({ error: 'Forbidden download source URL' }, { status: 403 })
     }
 
     // 1. Google Drive / Docs / Slides direct export

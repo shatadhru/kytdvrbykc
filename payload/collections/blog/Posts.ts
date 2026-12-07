@@ -7,6 +7,7 @@ import {
   lexicalEditor,
 } from '@payloadcms/richtext-lexical'
 import { slugField } from 'payload'
+import { unicodeSlugify } from '@/payload/utils/unicodeSlug'
 import type { Access, CollectionConfig, Where } from 'payload'
 
 /**
@@ -97,6 +98,7 @@ export const Posts: CollectionConfig = {
             slugField({
               fieldToUse: 'title',
               position: undefined,
+              slugify: unicodeSlugify,
             }),
             {
               name: 'excerpt',

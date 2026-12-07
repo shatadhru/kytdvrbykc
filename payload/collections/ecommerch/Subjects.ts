@@ -137,8 +137,8 @@ export const Subjects: CollectionConfig = {
                   ...sub,
                   subjectName: doc.name || sub.subjectName,
                   subjectSlug: doc.slug || sub.subjectSlug,
-                  description: doc.description || sub.description,
-                  lessons: doc.lessons || sub.lessons,
+                  description: typeof doc.description === 'string' ? doc.description : sub.description,
+                  lessons: Array.isArray(doc.lessons) ? doc.lessons : sub.lessons,
                 }
               }
               return sub

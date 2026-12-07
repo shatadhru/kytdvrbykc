@@ -1,4 +1,5 @@
 import adminOnly from '@/payload/access/adminOnly'
+import { unicodeSlugify } from '@/payload/utils/unicodeSlug'
 import { slugField } from 'payload'
 import type { CollectionConfig } from 'payload'
 
@@ -27,6 +28,7 @@ export const Categories: CollectionConfig = {
     },
     slugField({
       position: undefined,
+      slugify: unicodeSlugify,
     }),
   ],
 }

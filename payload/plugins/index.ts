@@ -43,6 +43,37 @@ export const payloadPlugins:Plugin[] = [
 
         secret: process.env.BETTER_AUTH_SECRET,
         trustedOrigins,
+        databaseHooks: {
+          session: {
+            create: {
+              after: async (session) => {
+                try {
+                  const userId = session?.userId
+                  if (!userId) return
+                  const existing = await payload.find({
+                    collection: 'sessions' as any,
+                    where: { user: { equals: userId } },
+                    sort: '-createdAt',
+                    limit: 50,
+                    overrideAccess: true,
+                  })
+                  const docs = existing.docs || []
+                  if (docs.length > 3) {
+                    for (const old of docs.slice(3)) {
+                      await payload.delete({
+                        collection: 'sessions' as any,
+                        id: old.id,
+                        overrideAccess: true,
+                      })
+                    }
+                  }
+                } catch (err) {
+                  console.error('Device limit enforcement error:', err)
+                }
+              },
+            },
+          },
+        },
       }),
   }),
 

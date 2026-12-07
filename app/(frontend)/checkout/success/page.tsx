@@ -11,6 +11,9 @@ import { formatPrice } from "@/components/basic/cart/cart-utils"
 import { CartClearer } from "@/components/basic/cart/CartClearer"
 import { createEnrollmentsForOrder } from "@/utils/enrollment"
 import { sendOrderPurchaseNotifications } from "@/payload/lib/sms/portaSms"
+import QRCode from "qrcode"
+import { signReceiptToken } from "@/lib/receiptSecurity"
+import { CheckoutReceiptButton } from "@/components/basic/checkout/CheckoutReceiptButton"
 import {
   CheckCircle2,
   Clock,
@@ -57,6 +60,19 @@ export default async function CheckoutSuccessPage({ searchParams }: SuccessPageP
 
   const isBkash = method === "bkash" || order?.paymentMethod === "bkash"
   const isPaid = order?.paymentStatus === "paid"
+
+  let qrDataUrl = ""
+  let verifyUrl = ""
+  if (isPaid && order?.id) {
+    try {
+      const token = signReceiptToken(String(order.id))
+      const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://delowarsir.io").replace(/\/$/, "")
+      verifyUrl = `${baseUrl}/verify-receipt?code=${encodeURIComponent(token)}`
+      qrDataUrl = await QRCode.toDataURL(verifyUrl, { margin: 1, width: 160, errorCorrectionLevel: "M" })
+    } catch {
+      // ignore QR generation fallback
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -180,7 +196,14 @@ export default async function CheckoutSuccessPage({ searchParams }: SuccessPageP
             )}
           </CardContent>
 
-          <CardFooter className="flex flex-col sm:flex-row gap-3 pt-2 pb-6 px-6">
+          <CardFooter className="flex flex-col sm:flex-row flex-wrap gap-3 pt-2 pb-6 px-6">
+            {isPaid && order && (
+              <CheckoutReceiptButton
+                order={JSON.parse(JSON.stringify(order))}
+                qrDataUrl={qrDataUrl}
+                verifyUrl={verifyUrl}
+              />
+            )}
             <Button asChild className="w-full sm:flex-1 cursor-pointer">
               <Link href="/courses">
                 <BookOpen className="size-4 mr-2" />

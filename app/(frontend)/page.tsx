@@ -8,6 +8,7 @@ import Learning from '@/components/Home/Learning'
 import FreeResourses from '@/components/Home/FreeResourses'
 import Faq from '@/components/Home/Faq'
 import PuchuAIChat from '@/components/Home/PuchuAIChat'
+import { ImagePopupModal } from '@/components/Home/ImagePopupModal'
 
 export default function HomePage() {
   return (
@@ -22,6 +23,7 @@ export default function HomePage() {
         <Faq />
         {/* Floating Movable Puchu AI Chat - strictly on homepage */}
         <PuchuAIChat />
+        <ImagePopupModal />
       </main>
       <Footer />
     </div>

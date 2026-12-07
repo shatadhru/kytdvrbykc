@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import React from "react"
 import Link from "next/link"
+import { Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import {
   Book2BoldDuotone,
@@ -15,15 +16,76 @@ import {
   UserRoundedBoldDuotone,
 } from "solar-icon-set"
 import { authClient } from "@/payload/auth/client"
-import { useActivities } from "@/lib/activity/activity-service"
-import { ActivityTimeline } from "@/components/basic/activity/ActivityTimeline"
 import { EnrolledCoursesHorizontalList } from "@/components/basic/dashboard/EnrolledCoursesHorizontalList"
+
+interface HookCourseItem {
+  id: string
+  title: string
+  slug: string
+  enrolledAt?: string
+  createdAt?: string
+  progress?: number
+}
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 export default function DashboardPage() {
   const { data: session } = authClient.useSession()
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === "admin"
-  const { activities } = useActivities(isAdmin)
   const studentName = session?.user?.name || "শিক্ষার্থী"
+
+  const [enrolledCourses, setEnrolledCourses] = React.useState<HookCourseItem[]>([])
+  const [deletedIds, setDeletedIds] = React.useState<string[]>([])
+
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("utm_hidden_activities") || "[]")
+      if (Array.isArray(saved)) setDeletedIds(saved)
+    } catch {
+      // ignore
+    }
+
+    let active = true
+    fetch("/api/user/enrollments", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((enrData) => {
+        if (!active || !enrData) return
+        const list = Array.isArray(enrData.courses)
+          ? enrData.courses
+          : Array.isArray(enrData.enrollments)
+            ? enrData.enrollments
+            : []
+        const cutoff = Date.now() - ONE_DAY_MS
+        const recent = list.filter((c: any) => {
+          const ts = c.enrolledAt || c.createdAt
+          if (!ts) return true
+          const time = new Date(ts).getTime()
+          return Number.isFinite(time) ? time >= cutoff : true
+        })
+        setEnrolledCourses(recent.slice(0, 6))
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const visibleActivities = enrolledCourses.filter(
+    (c) => !deletedIds.includes(String(c.id || c.slug)),
+  )
+
+  const handleDeleteActivity = (key: string) => {
+    setDeletedIds((prev) => {
+      const next = Array.from(new Set([...prev, key]))
+      try {
+        localStorage.setItem("utm_hidden_activities", JSON.stringify(next))
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
 
   return (
     <div className="flex flex-col gap-2.5 sm:gap-5 max-w-5xl mx-auto w-full pb-4 sm:pb-6">
@@ -61,7 +123,7 @@ export default function DashboardPage() {
             </Link>
             {isAdmin && (
               <Link
-                href="/admin/sales-analytics"
+                href="/dashboard/analytics"
                 className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 h-7 sm:h-9 px-2.5 sm:px-3.5 rounded-lg sm:rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] sm:text-xs border-b-2 border-purple-800 active:translate-y-0.5 shadow-xs transition-all"
               >
                 <WalletMoneyBoldDuotone size={13} color="#fff" />
@@ -173,25 +235,54 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Recent Activity / Classroom Notices */}
-        <div className="md:col-span-2 rounded-xl sm:rounded-2xl border sm:border-2 border-border/80 border-b-2 sm:border-b-4 border-b-border bg-card p-2.5 sm:p-4">
-          <div className="flex items-center justify-between pb-1.5 sm:pb-2 border-b border-border/60 mb-2 sm:mb-3">
-            <div>
-              <h2 className="text-[11px] sm:text-sm font-bold text-foreground">ক্লাসরুম নোটিস ও সাম্প্রতিক কার্যক্রম</h2>
-              <p className="text-[9px] sm:text-xs text-muted-foreground">ক্লাসের সর্বশেষ নোটিফিকেশন ও আপডেট</p>
+        {/* Recent Activity (Max 1 Day, Deletable, No Overflow, No Notifications) */}
+        <div className="md:col-span-2 min-w-0 overflow-hidden rounded-xl sm:rounded-2xl border sm:border-2 border-border/80 border-b-2 sm:border-b-4 border-b-border bg-card p-2.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2 pb-1.5 sm:pb-2 border-b border-border/60 mb-2 sm:mb-3 min-w-0">
+            <div className="min-w-0">
+              <h2 className="text-[11px] sm:text-sm font-bold text-foreground truncate">সাম্প্রতিক কার্যক্রম (২৪ ঘণ্টা)</h2>
+              <p className="text-[9px] sm:text-xs text-muted-foreground truncate">গত ১ দিনের কোর্স এনরোলমেন্ট ও ক্লাস আপডেট</p>
             </div>
-            <Link href="/dashboard/notifications" className="text-[10px] sm:text-xs font-semibold text-primary hover:underline">
-              সব দেখুন
+            <Link href="/dashboard/my-courses" className="text-[10px] sm:text-xs font-semibold text-primary hover:underline shrink-0">
+              সব কোর্স
             </Link>
           </div>
 
-          {activities.length > 0 ? (
-            <ActivityTimeline activities={activities.slice(0, 4)} compact />
+          {visibleActivities.length > 0 ? (
+            <div className="space-y-2 min-w-0">
+              {visibleActivities.map((c: any) => {
+                const actKey = String(c.id || c.slug)
+                return (
+                  <div
+                    key={actKey}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2.5 sm:px-3 py-2 text-xs min-w-0 overflow-hidden"
+                  >
+                    <Link href={`/courses/${c.slug || ""}`} className="min-w-0 flex-1">
+                      <p className="font-bold text-foreground truncate">কোর্স এনরোল্ড: {c.title}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">ক্লাস শুরু করতে ক্লিক করুন</p>
+                    </Link>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600">
+                        কেনা হয়েছে
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteActivity(actKey)}
+                        aria-label="Delete activity"
+                        title="মুছে ফেলুন"
+                        className="p-1 rounded-md text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           ) : (
             <div className="py-4 sm:py-6 text-center text-xs text-muted-foreground space-y-1">
               <SmileCircleBoldDuotone size={22} color="#10b981" className="mx-auto" />
-              <p className="font-bold text-foreground text-[11px] sm:text-xs">দারুণ করছ! কোনো বকেয়া কাজ নেই 🎉</p>
-              <p className="text-[10px] sm:text-[11px] text-muted-foreground">ক্লাসরুমে তোমার সব অগ্রগতি নিয়মিত রেকর্ড হচ্ছে।</p>
+              <p className="font-bold text-foreground text-[11px] sm:text-xs">গত ২৪ ঘণ্টায় কোনো নতুন কার্যক্রম নেই</p>
+              <p className="text-[10px] sm:text-[11px] text-muted-foreground">নতুন কোর্সে ভর্তি হলে এখানে দেখাবে।</p>
             </div>
           )}
         </div>

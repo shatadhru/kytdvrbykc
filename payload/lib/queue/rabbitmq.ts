@@ -28,7 +28,7 @@ export interface BroadcastNotificationMessage {
   title: string
   message: string
   priority?: 'info' | 'announcement' | 'security' | 'urgent'
-  channels: ('in_app' | 'email')[]
+  channels: ('in_app' | 'email' | 'sms')[]
   actionUrl?: string
   actionText?: string
   imageUrl?: string

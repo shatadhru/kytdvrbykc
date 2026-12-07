@@ -23,7 +23,8 @@ import {
 } from 'lucide-react'
 import { useCartDrawer } from './cart-drawer-context'
 import { CartDrawerItem } from './CartDrawerItem'
-import { formatPrice } from './cart-utils'
+import { formatPrice, getProductUnitPrice } from './cart-utils'
+import { useHydratedCartProducts, resolveCartProduct } from './use-hydrated-cart-products'
 import { cn } from '@/lib/utils'
 import { useRouter } from 'next/navigation'
 import { authClient } from '@/payload/auth/client'
@@ -54,9 +55,22 @@ export function CartDrawer({
     quantity: number
   }>
 
+  const productMap = useHydratedCartProducts(items)
+
+  const itemProductKey = useMemo(
+    () =>
+      items
+        .map((i) => {
+          const pid = typeof i.product === 'object' && i.product ? i.product.id : i.product
+          return `${i.id || ''}:${pid || ''}`
+        })
+        .join('|'),
+    [items]
+  )
+
   // Auto-remove already enrolled courses from cart (Requirement 6 & 7)
   useEffect(() => {
-    if (!session?.user?.id || items.length === 0) return
+    if (!session?.user?.id || !itemProductKey) return
 
     fetch('/api/user/enrollments')
       .then((res) => res.json())
@@ -67,11 +81,12 @@ export function CartDrawer({
           )
 
           for (const item of items) {
-            const prodId = typeof item.product === 'object' && item.product ? item.product.id : item.product
+            const resolved = resolveCartProduct(item.product, productMap)
+            const prodId = typeof resolved === 'object' && resolved ? resolved.id : resolved
             if (prodId && enrolledProductIds.has(String(prodId))) {
               if (item.id) {
                 removeItem(item.id).catch(() => {})
-                const title = typeof item.product === 'object' ? item.product.title : 'কোর্স'
+                const title = typeof resolved === 'object' && resolved?.title ? resolved.title : 'কোর্স'
                 toast.info(`"${title}" কোর্সটিতে আপনি ইতিমধ্যে ভর্তি আছেন, তাই কার্ট থেকে সরিয়ে নেওয়া হয়েছে।`)
               }
             }
@@ -79,34 +94,24 @@ export function CartDrawer({
         }
       })
       .catch((err) => console.warn('Could not verify cart enrollments:', err))
-  }, [session?.user?.id, items, removeItem])
+  }, [session?.user?.id, itemProductKey, removeItem]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalCount = useMemo(() => {
     return items.reduce((acc, item) => acc + (item.quantity || 0), 0)
   }, [items])
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const subtotal = useMemo(() => {
+    const computed = items.reduce((sum, item) => {
+      const resolved = resolveCartProduct(item.product, productMap)
+      const unitPrice = getProductUnitPrice(resolved, item.variant)
+      return sum + unitPrice * (item.quantity || 0)
+    }, 0)
+    if (computed > 0) return computed
     if (typeof cart?.subtotal === 'number') {
       return cart.subtotal
     }
-    return items.reduce((sum, item) => {
-      const prod = item.product
-      const varnt = item.variant
-      const unitPrice =
-        (varnt && typeof varnt === 'object' && typeof varnt.priceInBDT === 'number'
-          ? varnt.priceInBDT
-          : null) ??
-        (prod && typeof prod === 'object'
-          ? typeof prod.priceInBDT === 'number'
-            ? prod.priceInBDT
-            : typeof prod.price === 'number'
-            ? prod.price
-            : 0
-          : 0)
-      return sum + unitPrice * (item.quantity || 0)
-    }, 0)
-  }, [cart?.subtotal, items])
+    return 0
+  }, [cart?.subtotal, items, productMap])
 
   const currencySymbol = currency?.symbol || '৳'
   const formattedSubtotal = formatPrice(subtotal, currencySymbol, currency?.decimals || 0)
@@ -198,11 +203,12 @@ export function CartDrawer({
             <div className="flex flex-col gap-3">
               {items.map((item, index) => {
                 const itemId = item.id || `cart-item-${index}`
+                const resolvedProduct = resolveCartProduct(item.product, productMap)
                 return (
                   <CartDrawerItem
                     key={itemId}
                     itemId={itemId}
-                    product={item.product}
+                    product={resolvedProduct}
                     variant={item.variant}
                     quantity={item.quantity}
                   />
@@ -215,10 +221,10 @@ export function CartDrawer({
         {/* Footer: Subtotal & Checkout */}
         {items.length > 0 && (
           <SheetFooter className="border-t border-border/60 bg-muted/20 px-5 py-4 flex flex-col gap-3 shrink-0">
-            {/* SCALVIO GUARD Security Guarantee */}
-            <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold shadow-2xs">
+            {/* Security Guarantee (100% Bangla) */}
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300 font-semibold shadow-2xs">
               <ShieldCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span className="leading-tight">SCALVIO GUARD Protected • Licensed & Secured Payment Gateway</span>
+              <span className="leading-tight">১০০% নিরাপদ ও ভেরিফাইড পেমেন্ট গেটওয়ে দ্বারা সুরক্ষিত</span>
             </div>
 
             {/* Subtotal */}

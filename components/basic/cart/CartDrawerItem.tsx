@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useCart, useCurrency } from '@payloadcms/plugin-ecommerce/client/react'
 import { Trash2, Loader2, Package, GraduationCap } from 'lucide-react'
+import { useCartDrawer } from './cart-drawer-context'
 import {
   formatPrice,
   getProductTitle,
@@ -25,7 +26,8 @@ export function CartDrawerItem({
   variant,
   quantity,
 }: CartDrawerItemProps) {
-  const { removeItem, isLoading } = useCart()
+  const { removeItem } = useCart()
+  const { closeDrawer } = useCartDrawer()
   const { currency } = useCurrency()
   const [isUpdating, setIsUpdating] = useState(false)
 
@@ -36,7 +38,7 @@ export function CartDrawerItem({
   const currencySymbol = currency?.symbol || '৳'
 
   const handleRemove = async () => {
-    if (isUpdating || isLoading) return
+    if (isUpdating) return
     setIsUpdating(true)
     try {
       await removeItem(itemId)
@@ -74,6 +76,7 @@ export function CartDrawerItem({
             {productSlug ? (
               <Link
                 href={`/courses/${productSlug}`}
+                onClick={closeDrawer}
                 className="font-bold text-xs sm:text-sm text-foreground hover:text-primary transition-colors leading-snug block"
               >
                 {title}
@@ -95,7 +98,7 @@ export function CartDrawerItem({
             disabled={isUpdating}
             className="size-7 shrink-0 rounded-md flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
             title="কার্ট থেকে মুছুন"
-            aria-label={`Remove ${title} from cart`}
+            aria-label={`কার্ট থেকে ${title} মুছুন`}
           >
             {isUpdating ? (
               <Loader2 className="size-3.5 animate-spin" />

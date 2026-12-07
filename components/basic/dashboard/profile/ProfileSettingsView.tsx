@@ -44,6 +44,8 @@ import {
   Save,
   Clock,
   GraduationCap,
+  Link2,
+  Unlink,
 } from "lucide-react"
 import { logActivity } from "@/lib/activity/activity-service"
 import { ExamPerformanceSection } from "./ExamPerformanceSection"
@@ -82,6 +84,94 @@ export function ProfileSettingsView() {
   // Verification state
   const [isSendingVerification, setIsSendingVerification] = useState(false)
   const [verificationSent, setVerificationSent] = useState(false)
+
+  // Connected accounts state
+  const [linkedAccounts, setLinkedAccounts] = useState<Array<{ id: string; providerId: string; accountId?: string }>>([])
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(false)
+  const [isLinkingGoogle, setIsLinkingGoogle] = useState(false)
+  const [unlinkingId, setUnlinkingId] = useState<string | null>(null)
+
+  const fetchLinkedAccounts = async () => {
+    setIsLoadingAccounts(true)
+    try {
+      const res = await authClient.listAccounts()
+      if (Array.isArray(res?.data)) {
+        setLinkedAccounts(res.data as Array<{ id: string; providerId: string; accountId?: string }>)
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsLoadingAccounts(false)
+    }
+  }
+
+  useEffect(() => {
+    if (session?.user?.id) {
+      void fetchLinkedAccounts()
+    }
+  }, [session?.user?.id])
+
+  const handleLinkGoogle = async () => {
+    setIsLinkingGoogle(true)
+    try {
+      const res = await authClient.linkSocial({
+        provider: "google",
+        callbackURL: "/dashboard/profile",
+      })
+      if (res?.error) {
+        toast.add({
+          title: "Google লিংক ব্যর্থ হয়েছে",
+          description: res.error.message || "Google অ্যাকাউন্ট লিংক করা যায়নি।",
+          type: "error",
+        })
+        setIsLinkingGoogle(false)
+      }
+    } catch (err: any) {
+      toast.add({
+        title: "ত্রুটি",
+        description: err?.message || "Google অ্যাকাউন্ট লিংক করা যায়নি।",
+        type: "error",
+      })
+      setIsLinkingGoogle(false)
+    }
+  }
+
+  const handleUnlinkAccount = async (accountId: string, providerLabel: string) => {
+    if (linkedAccounts.length <= 1) {
+      toast.add({
+        title: "বিচ্ছিন্ন করা যাবে না",
+        description: "অন্তত একটি লগইন মাধ্যম সংযুক্ত থাকতে হবে।",
+        type: "error",
+      })
+      return
+    }
+    setUnlinkingId(accountId)
+    try {
+      const res = await authClient.unlinkAccount({ accountId })
+      if (res?.error) {
+        toast.add({
+          title: "বিচ্ছিন্ন করা যায়নি",
+          description: res.error.message || `${providerLabel} বিচ্ছিন্ন করা যায়নি।`,
+          type: "error",
+        })
+      } else {
+        toast.add({
+          title: "সফল হয়েছে",
+          description: `${providerLabel} অ্যাকাউন্ট সফলভাবে বিচ্ছিন্ন করা হয়েছে।`,
+          type: "success",
+        })
+        await fetchLinkedAccounts()
+      }
+    } catch (err: any) {
+      toast.add({
+        title: "ত্রুটি",
+        description: err?.message || `${providerLabel} বিচ্ছিন্ন করা যায়নি।`,
+        type: "error",
+      })
+    } finally {
+      setUnlinkingId(null)
+    }
+  }
 
   const handleSendVerification = async () => {
     if (!session?.user?.email || isSendingVerification || verificationSent) return
@@ -845,6 +935,146 @@ export function ProfileSettingsView() {
               </CardFooter>
             </form>
           </Card>
+
+          {/* Connected Accounts Card */}
+          <Card className="rounded-2xl border-2 border-indigo-500/25 border-b-4 border-b-indigo-500 bg-card shadow-xs overflow-hidden">
+            <CardHeader className="p-4 sm:p-5 border-b border-border/60">
+              <div className="flex items-center gap-3">
+                <div className="size-9 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center shrink-0">
+                  <Link2 className="size-5" />
+                </div>
+                <div>
+                  <CardTitle className="text-sm sm:text-base font-bold text-foreground">
+                    সংযুক্ত লগইন মাধ্যম (Connected Accounts)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                    একই ইমেইলে পাসওয়ার্ড এবং Google অ্যাকাউন্ট লিংক করে যেকোনো মাধ্যম দিয়ে লগইন করুন।
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-4 sm:p-5 space-y-3">
+              {isLoadingAccounts ? (
+                <div className="space-y-2.5">
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                </div>
+              ) : (
+                <>
+                  {/* Email & Password */}
+                  {(() => {
+                    const credAccount = linkedAccounts.find((a) => a.providerId === "credential")
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-9 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                            <LetterBoldDuotone size={18} color="currentColor" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-foreground truncate">
+                              ইমেইল ও পাসওয়ার্ড
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {session?.user?.email}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
+                            credAccount
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {credAccount ? (
+                            <>
+                              <Check className="size-3" />
+                              সংযুক্ত
+                            </>
+                          ) : (
+                            "সেট করা নেই"
+                          )}
+                        </span>
+                      </div>
+                    )
+                  })()}
+
+                  {/* Google Account */}
+                  {(() => {
+                    const googleAccount = linkedAccounts.find((a) => a.providerId === "google")
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-9 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 font-bold text-sm">
+                            G
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-foreground">
+                              Google (Gmail)
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {googleAccount
+                                ? "আপনার Google অ্যাকাউন্টের সাথে সংযুক্ত আছে"
+                                : "দ্রুত লগইনের জন্য Google অ্যাকাউন্ট লিংক করুন"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {googleAccount ? (
+                            <>
+                              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-1 text-[11px] font-semibold">
+                                <Check className="size-3" />
+                                সংযুক্ত
+                              </span>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-xl h-8 text-xs border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
+                                disabled={linkedAccounts.length <= 1 || unlinkingId === googleAccount.id}
+                                onClick={() => handleUnlinkAccount(googleAccount.id, "Google")}
+                              >
+                                {unlinkingId === googleAccount.id ? (
+                                  <Spinner className="size-3.5" />
+                                ) : (
+                                  <>
+                                    <Unlink className="size-3.5 mr-1" />
+                                    বিচ্ছিন্ন
+                                  </>
+                                )}
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="rounded-xl h-8 px-3.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white"
+                              disabled={isLinkingGoogle}
+                              onClick={handleLinkGoogle}
+                            >
+                              {isLinkingGoogle ? (
+                                <>
+                                  <Spinner className="size-3.5 mr-1.5" />
+                                  লিংক হচ্ছে...
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="size-3.5 mr-1.5" />
+                                  Google লিংক করুন
+                                </>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Tab 2: Security & Password Card */}
@@ -973,6 +1203,146 @@ export function ProfileSettingsView() {
                 </Button>
               </CardFooter>
             </form>
+          </Card>
+
+          {/* Connected Accounts Card */}
+          <Card className="rounded-2xl border-2 border-indigo-500/25 border-b-4 border-b-indigo-500 bg-card shadow-xs overflow-hidden">
+            <CardHeader className="p-4 sm:p-5 border-b border-border/60">
+              <div className="flex items-center gap-3">
+                <div className="size-9 rounded-xl bg-indigo-500/15 text-indigo-500 flex items-center justify-center shrink-0">
+                  <Link2 className="size-5" />
+                </div>
+                <div>
+                  <CardTitle className="text-sm sm:text-base font-bold text-foreground">
+                    সংযুক্ত লগইন মাধ্যম (Connected Accounts)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground mt-0.5">
+                    একই ইমেইলে পাসওয়ার্ড এবং Google অ্যাকাউন্ট লিংক করে যেকোনো মাধ্যম দিয়ে লগইন করুন।
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-4 sm:p-5 space-y-3">
+              {isLoadingAccounts ? (
+                <div className="space-y-2.5">
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                </div>
+              ) : (
+                <>
+                  {/* Email & Password */}
+                  {(() => {
+                    const credAccount = linkedAccounts.find((a) => a.providerId === "credential")
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-9 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                            <LetterBoldDuotone size={18} color="currentColor" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-foreground truncate">
+                              ইমেইল ও পাসওয়ার্ড
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {session?.user?.email}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
+                            credAccount
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {credAccount ? (
+                            <>
+                              <Check className="size-3" />
+                              সংযুক্ত
+                            </>
+                          ) : (
+                            "সেট করা নেই"
+                          )}
+                        </span>
+                      </div>
+                    )
+                  })()}
+
+                  {/* Google Account */}
+                  {(() => {
+                    const googleAccount = linkedAccounts.find((a) => a.providerId === "google")
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-9 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 font-bold text-sm">
+                            G
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-foreground">
+                              Google (Gmail)
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {googleAccount
+                                ? "আপনার Google অ্যাকাউন্টের সাথে সংযুক্ত আছে"
+                                : "দ্রুত লগইনের জন্য Google অ্যাকাউন্ট লিংক করুন"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {googleAccount ? (
+                            <>
+                              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-1 text-[11px] font-semibold">
+                                <Check className="size-3" />
+                                সংযুক্ত
+                              </span>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-xl h-8 text-xs border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
+                                disabled={linkedAccounts.length <= 1 || unlinkingId === googleAccount.id}
+                                onClick={() => handleUnlinkAccount(googleAccount.id, "Google")}
+                              >
+                                {unlinkingId === googleAccount.id ? (
+                                  <Spinner className="size-3.5" />
+                                ) : (
+                                  <>
+                                    <Unlink className="size-3.5 mr-1" />
+                                    বিচ্ছিন্ন
+                                  </>
+                                )}
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="rounded-xl h-8 px-3.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white"
+                              disabled={isLinkingGoogle}
+                              onClick={handleLinkGoogle}
+                            >
+                              {isLinkingGoogle ? (
+                                <>
+                                  <Spinner className="size-3.5 mr-1.5" />
+                                  লিংক হচ্ছে...
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="size-3.5 mr-1.5" />
+                                  Google লিংক করুন
+                                </>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </>
+              )}
+            </CardContent>
           </Card>
         </TabsContent>
 

@@ -185,12 +185,26 @@ function renderNode(node: any, index: number): React.ReactNode {
   }
 }
 
+function sanitizeHtmlFallback(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<(iframe|object|embed|form)[\s\S]*?>[\s\S]*?<\/\1>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '')
+    .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+    .replace(/(href|src)\s*=\s*(['"])\s*(javascript|data):[\s\S]*?\2/gi, '$1="#"')
+}
+
 export function RichTextRenderer({ content, className = '' }: RichTextProps) {
   if (!content) return null
 
   // If content is already pure HTML string (fallback)
   if (typeof content === 'string') {
-    return <div className={`prose dark:prose-invert max-w-none ${className}`} dangerouslySetInnerHTML={{ __html: content }} />
+    return (
+      <div
+        className={`prose dark:prose-invert max-w-none ${className}`}
+        dangerouslySetInnerHTML={{ __html: sanitizeHtmlFallback(content) }}
+      />
+    )
   }
 
   const root = content.root || content

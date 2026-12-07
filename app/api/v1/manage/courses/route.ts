@@ -1,18 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { requireApiKey } from '@/lib/apiKeyAuth'
+import { requireAdminOrApiKey, handleManageOptions } from '@/lib/apiKeyAuth'
+import {
+  isSafeVideoIdOrUrl,
+  isValidHttpUrl,
+  normalizeIdArray,
+  parseJsonBody,
+  parsePositiveInt,
+  sanitizeSlug,
+  validateCourseStatus,
+} from '@/lib/manageCourseValidation'
+
+export const OPTIONS = handleManageOptions
 
 // GET /api/v1/manage/courses
-export const GET = requireApiKey(async (req: NextRequest) => {
+export const GET = requireAdminOrApiKey(async (req: NextRequest) => {
   try {
     const payload = await getPayload({ config })
     const { searchParams } = new URL(req.url)
 
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10))
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)))
-    const status = searchParams.get('status')
-    const search = searchParams.get('search')
+    const page = parsePositiveInt(searchParams.get('page'), 1)
+    const limit = parsePositiveInt(searchParams.get('limit'), 50, 100)
+    const statusParam = searchParams.get('status')
+    const status = statusParam && statusParam !== 'all' ? validateCourseStatus(statusParam) : null
+    const search = searchParams.get('search')?.trim().slice(0, 120)
 
     const where: any = {}
     if (status) {
@@ -31,6 +43,7 @@ export const GET = requireApiKey(async (req: NextRequest) => {
       page,
       limit,
       depth: 1,
+      sort: '-updatedAt',
       overrideAccess: true,
       select: {
         id: true,
@@ -41,6 +54,9 @@ export const GET = requireApiKey(async (req: NextRequest) => {
         thumbnailUrl: true,
         introductoryVideo: true,
         _status: true,
+        showOnHomepage: true,
+        homepageOrder: true,
+        categories: true,
         createdAt: true,
         updatedAt: true,
         subjects: true,
@@ -48,23 +64,43 @@ export const GET = requireApiKey(async (req: NextRequest) => {
       },
     })
 
-    const courses = result.docs.map((doc: any) => ({
-      id: doc.id,
-      title: doc.title,
-      slug: doc.slug,
-      price: doc.priceInBDT ?? doc.price ?? 0,
-      status: doc._status,
-      thumbnail:
-        (typeof doc.thumbnail === 'object' ? doc.thumbnail?.url || doc.thumbnail?.externalUrl : null) ||
-        doc.thumbnailUrl ||
-        (typeof doc.thumbnail === 'string' && doc.thumbnail.startsWith('http') ? doc.thumbnail : null) ||
-        null,
-      introductoryVideo: doc.introductoryVideo || '',
-      totalLessons: Array.isArray(doc.lessons) ? doc.lessons.length : 0,
-      totalSubjects: Array.isArray(doc.subjects) ? doc.subjects.length : 0,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    }))
+    const courses = result.docs.map((doc: any) => {
+      const categories = Array.isArray(doc.categories)
+        ? doc.categories
+            .map((cat: any) =>
+              typeof cat === 'object' && cat
+                ? { id: String(cat.id), title: String(cat.title || ''), slug: String(cat.slug || '') }
+                : typeof cat === 'string'
+                  ? { id: cat, title: cat, slug: '' }
+                  : null,
+            )
+            .filter(Boolean)
+        : []
+
+      return {
+        id: String(doc.id),
+        title: doc.title,
+        slug: doc.slug,
+        price: doc.priceInBDT ?? doc.price ?? 0,
+        status: doc._status || 'published',
+        showOnHomepage: Boolean(doc.showOnHomepage),
+        homepageOrder: typeof doc.homepageOrder === 'number' ? doc.homepageOrder : 0,
+        thumbnail:
+          (typeof doc.thumbnailUrl === 'string' && doc.thumbnailUrl.startsWith('http') ? doc.thumbnailUrl : null) ||
+          (typeof doc.thumbnail === 'object' ? doc.thumbnail?.cloudinary?.secure_url || doc.thumbnail?.externalUrl : null) ||
+          doc.thumbnailUrl ||
+          (typeof doc.thumbnail === 'object' ? doc.thumbnail?.url : null) ||
+          (typeof doc.thumbnail === 'string' && doc.thumbnail.startsWith('http') ? doc.thumbnail : null) ||
+          null,
+        thumbnailUrl: doc.thumbnailUrl || '',
+        introductoryVideo: doc.introductoryVideo || '',
+        categories,
+        totalLessons: Array.isArray(doc.lessons) ? doc.lessons.length : 0,
+        totalSubjects: Array.isArray(doc.subjects) ? doc.subjects.length : 0,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+      }
+    })
 
     return NextResponse.json({
       success: true,
@@ -84,22 +120,69 @@ export const GET = requireApiKey(async (req: NextRequest) => {
 })
 
 // POST /api/v1/manage/courses
-export const POST = requireApiKey(async (req: NextRequest) => {
+export const POST = requireAdminOrApiKey(async (req: NextRequest) => {
   try {
-    const payload = await getPayload({ config })
-    const body = await req.json()
-
-    if (!body.title || !body.slug) {
+    const parsedBody = await parseJsonBody(req)
+    if (!parsedBody.data) {
       return NextResponse.json(
-        { success: false, error: 'Both "title" and "slug" are required.' },
+        { success: false, error: parsedBody.error || 'Invalid JSON request body.' },
+        { status: 400 },
+      )
+    }
+    const body = parsedBody.data
+    const payload = await getPayload({ config })
+
+    const title = typeof body?.title === 'string' ? body.title.trim() : ''
+    const rawSlug = typeof body?.slug === 'string' ? body.slug : title
+    const cleanSlug = sanitizeSlug(rawSlug)
+
+    if (!title || title.length > 200) {
+      return NextResponse.json(
+        { success: false, error: '"title" is required and must be 1–200 characters.' },
         { status: 400 },
       )
     }
 
-    const cleanSlug = body.slug
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+    if (!cleanSlug) {
+      return NextResponse.json(
+        { success: false, error: 'A valid "slug" (alphanumeric/hyphens) is required.' },
+        { status: 400 },
+      )
+    }
+
+    const rawPrice = body?.priceInBDT ?? body?.price ?? 0
+    const price = Number(rawPrice)
+    if (!Number.isFinite(price) || price < 0) {
+      return NextResponse.json(
+        { success: false, error: '"price" must be a non-negative number.' },
+        { status: 400 },
+      )
+    }
+
+    const status = body?.status !== undefined ? validateCourseStatus(body.status) : 'published'
+    if (!status) {
+      return NextResponse.json(
+        { success: false, error: '"status" must be "published" or "draft".' },
+        { status: 400 },
+      )
+    }
+
+    const thumbnailUrl = typeof body?.thumbnailUrl === 'string' ? body.thumbnailUrl.trim() : ''
+    if (thumbnailUrl && !isValidHttpUrl(thumbnailUrl)) {
+      return NextResponse.json(
+        { success: false, error: '"thumbnailUrl" must be a valid http(s) URL.' },
+        { status: 400 },
+      )
+    }
+
+    const introductoryVideo =
+      typeof body?.introductoryVideo === 'string' ? body.introductoryVideo.trim() : ''
+    if (introductoryVideo && !isSafeVideoIdOrUrl(introductoryVideo)) {
+      return NextResponse.json(
+        { success: false, error: '"introductoryVideo" must be a valid http(s) URL or video ID.' },
+        { status: 400 },
+      )
+    }
 
     // Check slug collision
     const existing = await payload.find({
@@ -117,12 +200,11 @@ export const POST = requireApiKey(async (req: NextRequest) => {
     }
 
     // Resolve or create thumbnail media
-    let thumbnailId = body.thumbnailId
-    if (!thumbnailId && body.thumbnailUrl) {
-      // Find or create media doc for this URL
+    let thumbnailId = body?.thumbnailId
+    if (!thumbnailId && thumbnailUrl) {
       const existingMedia = await payload.find({
         collection: 'media',
-        where: { alt: { equals: body.title } },
+        where: { externalUrl: { equals: thumbnailUrl } },
         limit: 1,
         overrideAccess: true,
       })
@@ -130,19 +212,24 @@ export const POST = requireApiKey(async (req: NextRequest) => {
       if (existingMedia.docs.length > 0) {
         thumbnailId = existingMedia.docs[0].id
       } else {
-        const createdMedia = await payload.create({
-          collection: 'media',
-          data: {
-            alt: body.title,
-            url: body.thumbnailUrl,
-          } as any,
-          overrideAccess: true,
-        })
-        thumbnailId = createdMedia.id
+        try {
+          const createdMedia = await payload.create({
+            collection: 'media',
+            data: {
+              alt: title,
+              externalUrl: thumbnailUrl,
+            } as any,
+            overrideAccess: true,
+          })
+          thumbnailId = createdMedia.id
+        } catch {
+          // Upload-enabled media collections may reject creation without a binary file;
+          // fall back to an existing media doc while preserving courseData.thumbnailUrl.
+        }
       }
     }
 
-    // Fallback thumbnail if none provided
+    // Fallback thumbnail if none provided (thumbnail upload field is required in schema)
     if (!thumbnailId) {
       const fallbackMedia = await payload.find({
         collection: 'media',
@@ -154,24 +241,28 @@ export const POST = requireApiKey(async (req: NextRequest) => {
       }
     }
 
-    const price = typeof body.priceInBDT === 'number' ? body.priceInBDT : (typeof body.price === 'number' ? body.price : 0)
-
     const courseData: any = {
-      title: body.title,
+      title,
       slug: cleanSlug,
       priceInBDT: price,
-      price: price,
+      price,
       isCourse: true,
       isFree: price === 0,
-      introductoryVideo: body.introductoryVideo || '',
-      _status: body.status || 'published',
+      thumbnailUrl,
+      introductoryVideo,
+      _status: status,
       meta: {
-        title: body.metaTitle || body.title,
-        description: body.metaDescription || (typeof body.description === 'string' ? body.description.slice(0, 160) : ''),
+        title: typeof body?.metaTitle === 'string' && body.metaTitle.trim() ? body.metaTitle.trim() : title,
+        description:
+          typeof body?.metaDescription === 'string'
+            ? body.metaDescription.trim().slice(0, 160)
+            : typeof body?.description === 'string'
+              ? body.description.trim().slice(0, 160)
+              : '',
       },
     }
 
-    if (body.description) {
+    if (body?.description) {
       if (typeof body.description === 'string') {
         courseData.description = {
           root: {
@@ -207,23 +298,25 @@ export const POST = requireApiKey(async (req: NextRequest) => {
       }
     }
 
-    if (Array.isArray(body.categories) && body.categories.length > 0) {
-      courseData.categories = body.categories
+    const categories = normalizeIdArray(body?.categories)
+    if (categories && categories.length > 0) {
+      courseData.categories = categories
     }
 
-    if (Array.isArray(body.teachers) && body.teachers.length > 0) {
-      courseData.teachers = body.teachers
+    const teachers = normalizeIdArray(body?.teachers)
+    if (teachers && teachers.length > 0) {
+      courseData.teachers = teachers
     }
 
     if (thumbnailId) {
       courseData.thumbnail = thumbnailId
     }
 
-    if (Array.isArray(body.subjects) && body.subjects.length > 0) {
+    if (Array.isArray(body?.subjects) && body.subjects.length > 0) {
       courseData.subjects = body.subjects
     }
 
-    if (Array.isArray(body.lessons) && body.lessons.length > 0) {
+    if (Array.isArray(body?.lessons) && body.lessons.length > 0) {
       courseData.lessons = body.lessons
     }
 
@@ -234,17 +327,20 @@ export const POST = requireApiKey(async (req: NextRequest) => {
       draft: false,
     })
 
-    return NextResponse.json({
-      success: true,
-      message: 'Course created successfully.',
-      course: {
-        id: created.id,
-        title: created.title,
-        slug: created.slug,
-        priceInBDT: created.priceInBDT,
-        status: created._status,
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Course created successfully.',
+        course: {
+          id: String(created.id),
+          title: created.title,
+          slug: created.slug,
+          priceInBDT: created.priceInBDT,
+          status: created._status,
+        },
       },
-    }, { status: 201 })
+      { status: 201 },
+    )
   } catch (error: any) {
     console.error('API Error [POST /api/v1/manage/courses]:', error)
     return NextResponse.json(
@@ -253,4 +349,3 @@ export const POST = requireApiKey(async (req: NextRequest) => {
     )
   }
 })
-

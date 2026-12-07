@@ -50,7 +50,7 @@ export const HeroSlides: CollectionConfig = {
       name: 'link',
       type: 'text',
       label: 'Destination Link',
-      defaultValue: '/video',
+      defaultValue: '/courses',
       admin: {
         description: 'Where clicking the slide leads to (e.g. /video, /courses, or a course link).',
       },

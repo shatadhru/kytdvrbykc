@@ -17,6 +17,7 @@ export interface CourseCardProps {
     title: string
     slug: string
     priceInBDT?: number | null
+    originalPriceInBDT?: number | null
     thumbnail?: any
     thumbnailUrl?: string | null
     teachers?: any[]
@@ -141,7 +142,9 @@ export function CourseCard({ course, isEnrolled = false }: CourseCardProps) {
         onClick={handleNavigate}
         className="relative aspect-video w-full overflow-hidden bg-muted cursor-pointer"
       >
-        {thumbnailUrl && (thumbnailUrl.startsWith('http') || thumbnailUrl.startsWith('/')) ? (
+        {thumbnailUrl &&
+        thumbnailUrl !== '/images/course-placeholder.jpg' &&
+        (thumbnailUrl.startsWith('http') || thumbnailUrl.startsWith('/')) ? (
           <Image
             src={thumbnailUrl}
             alt={course.title}
@@ -150,8 +153,13 @@ export function CourseCard({ course, isEnrolled = false }: CourseCardProps) {
             className="object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div className="flex size-full items-center justify-center bg-primary/10 text-primary">
-            <BookOpen className="size-10" />
+          <div className="flex size-full flex-col items-center justify-center bg-gradient-to-br from-indigo-600 via-purple-600 to-emerald-600 p-4 text-center text-white">
+            <span className="text-xl sm:text-2xl font-black tracking-tight drop-shadow-xs">
+              আর্কাইভ কোর্স
+            </span>
+            <span className="mt-1 text-[11px] font-medium text-white/85 line-clamp-1">
+              {course.title}
+            </span>
           </div>
         )}
 
@@ -255,9 +263,16 @@ export function CourseCard({ course, isEnrolled = false }: CourseCardProps) {
         {/* Bottom CTA Row */}
         <div className="mt-auto pt-4 border-t border-border/60 flex items-center justify-between gap-2">
           <div className="flex flex-col">
-            <span className="text-base sm:text-lg font-black text-foreground tracking-tight">
-              {price === 0 ? 'ফ্রি' : `৳ ${price.toLocaleString('bn-BD')}`}
-            </span>
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-base sm:text-lg font-black text-foreground tracking-tight">
+                {price === 0 ? 'ফ্রি' : `৳ ${price.toLocaleString('bn-BD')}`}
+              </span>
+              {price > 0 && Number(course.originalPriceInBDT || 0) > price && (
+                <span className="text-xs font-semibold text-muted-foreground line-through">
+                  ৳ {Number(course.originalPriceInBDT).toLocaleString('bn-BD')}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -267,7 +282,7 @@ export function CourseCard({ course, isEnrolled = false }: CourseCardProps) {
                 size="sm"
                 className="gap-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs"
               >
-                <Link href={`/courses/${course.slug}`}>
+                <Link href={`/dashboard/course/${course.slug}`}>
                   <GraduationCap className="size-3.5" />
                   <span>ক্লাসরুমে যান</span>
                 </Link>

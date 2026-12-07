@@ -32,6 +32,12 @@ import { LessonReports } from './collections/LessonReports'
 import { HeroSlides } from './collections/HeroSlides'
 import { Resources } from './collections/Resources'
 import { Faqs } from './collections/Faqs'
+import { AnalyticsEvents } from './collections/AnalyticsEvents'
+import { AnalyticsDaily } from './collections/AnalyticsDaily'
+import { WaitroomRequests } from './collections/WaitroomRequests'
+import { SmartStudyPlans } from './collections/SmartStudyPlans'
+import { AiChatSessions } from './collections/AiChatSessions'
+import { CourseRoutines } from './collections/CourseRoutines'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -94,6 +100,12 @@ export default buildConfig({
     HeroSlides,
     Resources,
     Faqs,
+    AnalyticsEvents,
+    AnalyticsDaily,
+    WaitroomRequests,
+    SmartStudyPlans,
+    AiChatSessions,
+    CourseRoutines,
   ],
   globals: [SiteSettings, AISettings, CookieConsent, ...generateAdminGlobals()],
   editor: lexicalEditor(),

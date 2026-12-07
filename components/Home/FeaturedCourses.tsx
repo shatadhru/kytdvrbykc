@@ -15,16 +15,47 @@ export async function FeaturedCourses() {
 
   try {
     const payload = await getPayload({ config })
-    const result = await payload.find({
+    const featuredRes = await payload.find({
       collection: 'products',
       where: {
-        _status: { equals: 'published' },
+        and: [
+          { _status: { equals: 'published' } },
+          { showOnHomepage: { equals: true } },
+        ],
       },
       depth: 2,
-      limit: 6,
-      sort: '-updatedAt',
+      limit: 12,
+      sort: 'homepageOrder',
     })
-    courses = result.docs
+
+    if (featuredRes.docs.length > 0) {
+      courses = featuredRes.docs
+    } else {
+      const fallbackRes = await payload.find({
+        collection: 'products',
+        where: {
+          _status: { equals: 'published' },
+        },
+        depth: 2,
+        limit: 12,
+        sort: '-updatedAt',
+      })
+      courses = fallbackRes.docs
+    }
+
+    courses = courses
+      .filter((c: any) => {
+        const t = `${c.title || ''} ${c.slug || ''}`.toLowerCase()
+        return !t.includes('ssc-26') && !t.includes('ssc 26') && !t.includes('২০২৬') && !t.includes('2026')
+      })
+      .sort((a: any, b: any) => {
+        const pa = Number(a.priceInBDT || 0)
+        const pb = Number(b.priceInBDT || 0)
+        const ra = pa === 1500 ? 0 : pa > 0 ? 1 : 2
+        const rb = pb === 1500 ? 0 : pb > 0 ? 1 : 2
+        return ra - rb
+      })
+      .slice(0, 6)
   } catch (err) {
     console.error('Error fetching featured courses for homepage:', err)
   }

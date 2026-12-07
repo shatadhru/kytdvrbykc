@@ -8,6 +8,13 @@ export async function POST(req: NextRequest) {
     const payload = await getPayload({ config })
     const session = await getServerSession(payload, req.headers)
 
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { error: "Authentication required to create an order." },
+        { status: 401 }
+      )
+    }
+
     const body = await req.json()
     const {
       customerInfo,
@@ -15,8 +22,6 @@ export async function POST(req: NextRequest) {
       deliveryInstructions,
       paymentMethod,
       items,
-      subtotal,
-      shippingCost = 0,
       saveAddress = false,
       cartID,
     } = body
@@ -43,8 +48,24 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // 2. Prepare items for Payload Order collection
-    // Items format: { product: string | object, variant?: string | object, quantity: number }
+    // 2. Prepare items & calculate authoritative total server-side from database prices
+    const productIds = items
+      .map((item: any) =>
+        typeof item.product === "object" && item.product !== null
+          ? item.product.id
+          : item.product
+      )
+      .filter(Boolean)
+
+    const productsRes = await payload.find({
+      collection: "products",
+      where: { id: { in: productIds } },
+      limit: 100,
+      depth: 0,
+    })
+    const productMap = new Map(productsRes.docs.map((p: any) => [String(p.id), p]))
+
+    let serverSubtotal = 0
     const orderItems = items.map((item: any) => {
       const productID =
         typeof item.product === "object" && item.product !== null
@@ -55,15 +76,25 @@ export async function POST(req: NextRequest) {
           ? item.variant.id
           : item.variant || undefined
 
+      const dbProduct = productMap.get(String(productID))
+      const unitPrice = dbProduct
+        ? typeof dbProduct.priceInBDT === "number"
+          ? dbProduct.priceInBDT
+          : typeof dbProduct.price === "number"
+            ? dbProduct.price
+            : 0
+        : 0
+      const qty = Math.max(1, Number(item.quantity) || 1)
+      serverSubtotal += unitPrice * qty
+
       return {
         product: productID,
         ...(variantID ? { variant: variantID } : {}),
-        quantity: Math.max(1, Number(item.quantity) || 1),
+        quantity: qty,
       }
     })
 
-    // Calculate total amount
-    const totalAmount = Math.max(0, (Number(subtotal) || 0) + (Number(shippingCost) || 0))
+    const totalAmount = Math.max(0, serverSubtotal)
 
     // Customer association
     const customerId = session?.user?.id || undefined

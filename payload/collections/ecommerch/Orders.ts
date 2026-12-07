@@ -2,6 +2,7 @@ import type { CollectionOverride } from '@payloadcms/plugin-ecommerce/types'
 import type { FieldAccess } from 'payload'
 import { createEnrollmentsForOrder } from '@/utils/enrollment'
 import { sendOrderPurchaseNotifications } from '@/payload/lib/sms/portaSms'
+import { syncDailyStatForOrder } from '@/lib/analytics/aggregation'
 
 /**
  * Admin-only field access helper (same pattern as Product.ts).
@@ -25,6 +26,7 @@ export const OrdersCollection: CollectionOverride = ({ defaultCollection }) => {
               await sendOrderPurchaseNotifications(req.payload, doc)
             }
           }
+          void syncDailyStatForOrder(req.payload, doc)
         },
       ],
     },

@@ -1,6 +1,6 @@
 "use client"
 
-import React from "react"
+import React, { useEffect, useState } from "react"
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,7 @@ import {
   QrCode,
 } from "lucide-react"
 import { SiteConfig } from "@/config/site"
+import { escapeHtml, printHtmlDocument } from "@/lib/exportUtils"
 
 export interface InvoiceOrder {
   id: string
@@ -63,13 +64,42 @@ interface InvoiceReceiptModalProps {
   order: InvoiceOrder | null
   isOpen: boolean
   onClose: () => void
+  initialQrDataUrl?: string
+  initialVerifyUrl?: string
 }
 
 export function InvoiceReceiptModal({
   order,
   isOpen,
   onClose,
+  initialQrDataUrl,
+  initialVerifyUrl,
 }: InvoiceReceiptModalProps) {
+  const [qrDataUrl, setQrDataUrl] = useState<string>(initialQrDataUrl || "")
+  const [verifyUrl, setVerifyUrl] = useState<string>(initialVerifyUrl || "")
+
+  useEffect(() => {
+    if (initialQrDataUrl) setQrDataUrl(initialQrDataUrl)
+    if (initialVerifyUrl) setVerifyUrl(initialVerifyUrl)
+  }, [initialQrDataUrl, initialVerifyUrl])
+
+  useEffect(() => {
+    if (!isOpen || !order?.id || initialQrDataUrl) return
+    let cancelled = false
+    fetch(`/api/user/receipt-token?orderId=${encodeURIComponent(order.id)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d?.success && d.qrDataUrl) {
+          setQrDataUrl(d.qrDataUrl)
+          if (d.verifyUrl) setVerifyUrl(d.verifyUrl)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, order?.id, initialQrDataUrl])
+
   if (!order) return null
 
   const invoiceNumber = `UTM-${String(order.id).slice(-8).toUpperCase()}`
@@ -129,7 +159,115 @@ export function InvoiceReceiptModal({
   const items = Array.isArray(order.items) ? order.items : []
 
   const handlePrint = () => {
-    window.print()
+    const statusTitle = isPaid
+      ? "PAID • পরিশোধিত"
+      : isFailed
+      ? "FAILED • পেমেন্ট ব্যর্থ"
+      : "PENDING • অপেক্ষমাণ"
+    const statusColor = isPaid ? "#059669" : isFailed ? "#dc2626" : "#d97706"
+    const statusBg = isPaid ? "#ecfdf5" : isFailed ? "#fef2f2" : "#fffbeb"
+
+    const itemsRows =
+      items.length > 0
+        ? items
+            .map((item: any, idx: number) => {
+              const title =
+                typeof item.product === "object" && item.product?.title
+                  ? item.product.title
+                  : "কোর্স এনরোলমেন্ট"
+              const qty = item.quantity || 1
+              return `<tr>
+                <td>${idx + 1}</td>
+                <td>${escapeHtml(title)}</td>
+                <td style="text-align:center">${qty}</td>
+                <td style="text-align:right;font-weight:700">৳${Number(order.amount || 0).toLocaleString("en-IN")}</td>
+              </tr>`
+            })
+            .join("")
+        : `<tr>
+            <td>1</td>
+            <td>কোর্স এনরোলমেন্ট</td>
+            <td style="text-align:center">1</td>
+            <td style="text-align:right;font-weight:700">৳${Number(order.amount || 0).toLocaleString("en-IN")}</td>
+          </tr>`
+
+    const html = `<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <title>Receipt ${escapeHtml(invoiceNumber)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { font-family: 'Segoe UI', 'Noto Sans Bengali', Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; background: #fff; }
+    .card { border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
+    .header { background: linear-gradient(135deg, #064e3b 0%, #0369a1 100%); color: #fff; padding: 22px 24px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .header h1 { margin: 0; font-size: 20px; font-weight: 800; }
+    .header p { margin: 4px 0 0; font-size: 12px; opacity: 0.9; }
+    .contact { text-align: right; font-size: 11px; line-height: 1.6; opacity: 0.95; }
+    .body { padding: 22px 24px; }
+    .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; font-size: 11px; }
+    .meta-label { color: #64748b; font-weight: 600; }
+    .meta-val { color: #0f172a; font-weight: 800; font-size: 13px; margin-top: 2px; }
+    .customer { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; font-size: 12px; background: #f8fafc; padding: 12px 14px; border-radius: 10px; border: 1px solid #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
+    thead th { background: #0f172a; color: #fff; padding: 10px 12px; text-align: left; }
+    tbody td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    .total-box { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-radius: 10px; background: ${statusBg}; border: 2px solid ${statusColor}; }
+    .seal { border: 3px double ${statusColor}; color: ${statusColor}; padding: 8px 16px; border-radius: 10px; font-weight: 900; font-size: 13px; letter-spacing: 0.06em; }
+    .footer { margin-top: 16px; padding-top: 12px; border-top: 1px dashed #cbd5e1; display: flex; justify-content: space-between; font-size: 10px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div>
+        <h1>${escapeHtml(SiteConfig.site.name)}</h1>
+        <p>${escapeHtml(SiteConfig.site.tagline)}</p>
+      </div>
+      <div class="contact">
+        <div>delowarsir.io</div>
+        <div>support@uniqueteachingmethod.com</div>
+        <div>+880 1832-840909</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="meta">
+        <div><div class="meta-label">ইনভয়েস নম্বর</div><div class="meta-val">${escapeHtml(invoiceNumber)}</div></div>
+        <div><div class="meta-label">তারিখ</div><div class="meta-val">${escapeHtml(formattedDateEn)}</div></div>
+        <div><div class="meta-label">পেমেন্ট মাধ্যম</div><div class="meta-val">${escapeHtml(paymentMethodLabel)}</div></div>
+        <div><div class="meta-label">TrxID / রেফারেন্স</div><div class="meta-val">${escapeHtml(trxId)}</div></div>
+      </div>
+      <div class="customer">
+        <div><strong>শিক্ষার্থী:</strong> ${escapeHtml(customerName)}<br/><strong>ইমেইল:</strong> ${escapeHtml(customerEmail)}</div>
+        <div><strong>মোবাইল:</strong> ${escapeHtml(customerPhone)}<br/><strong>তারিখ (বাংলা):</strong> ${escapeHtml(formattedDateBn)}</div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>#</th><th>কোর্স / বিবরণ</th><th style="text-align:center">পরিমাণ</th><th style="text-align:right">মূল্য</th></tr>
+        </thead>
+        <tbody>${itemsRows}</tbody>
+      </table>
+      <div class="total-box">
+        <div>
+          <div style="font-size:11px;color:#475569;font-weight:600;">সর্বমোট পরিশোধযোগ্য</div>
+          <div style="font-size:22px;font-weight:900;color:#0f172a;">৳${Number(order.amount || 0).toLocaleString("en-IN")}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;">
+          ${qrDataUrl ? `<div style="text-align:center;"><img src="${qrDataUrl}" alt="Verify QR" style="width:78px;height:78px;border:1px solid #cbd5e1;border-radius:8px;padding:3px;background:#fff;" /><div style="font-size:9px;color:#475569;margin-top:2px;">Scan to Verify</div></div>` : ""}
+          <div class="seal">${escapeHtml(statusTitle)}</div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>কোম্পানি তথ্য | ট্রেড লাইসেন্স নং : 011B-155E | TIN নম্বর : 476655532048</span>
+        <span>কম্পিউটার জেনারেটেড ডিজিটাল রসিদ</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`
+
+    printHtmlDocument(html)
   }
 
   return (
@@ -386,7 +524,7 @@ export function InvoiceReceiptModal({
               </div>
             </div>
 
-            {/* Official Paid Seal */}
+            {/* Official Paid / Failed / Pending Seal */}
             {isPaid ? (
               <div className="relative border-4 border-double border-emerald-600 dark:border-emerald-500 rounded-xl px-4 py-2 text-center rotate-[-4deg] shadow-xs bg-emerald-500/10 shrink-0">
                 <div className="flex items-center justify-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-black text-sm tracking-widest uppercase">
@@ -397,6 +535,16 @@ export function InvoiceReceiptModal({
                   UNIQUE TEACHING METHOD
                 </p>
               </div>
+            ) : isFailed ? (
+              <div className="relative border-4 border-double border-rose-600 dark:border-rose-500 rounded-xl px-4 py-2 text-center rotate-[-4deg] shadow-xs bg-rose-500/10 shrink-0">
+                <div className="flex items-center justify-center gap-1.5 text-rose-600 dark:text-rose-400 font-black text-sm tracking-widest uppercase">
+                  <AlertCircle className="size-4" />
+                  <span>FAILED • ব্যর্থ</span>
+                </div>
+                <p className="text-[9px] font-bold text-rose-700 dark:text-rose-400 tracking-wider uppercase mt-0.5">
+                  PAYMENT UNSUCCESSFUL
+                </p>
+              </div>
             ) : (
               <div className="border-2 border-dashed border-amber-500 rounded-xl px-3 py-1.5 text-center text-amber-600 text-xs font-bold shrink-0">
                 {paymentMethodLabel} — অপেক্ষমাণ
@@ -404,13 +552,26 @@ export function InvoiceReceiptModal({
             )}
           </div>
 
-          {/* Footer note & Verification */}
-          <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[11px] text-muted-foreground border-t">
-            <div className="flex items-center gap-1.5">
+          {/* Footer note & QR Verification */}
+          <div className="pt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[11px] text-muted-foreground border-t">
+            <div className="flex items-center gap-2">
               <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
-              <span>এটি কম্পিউটার জেনারেটেড ডিজিটাল ইনভয়েস। কোনো ম্যানুয়াল স্বাক্ষরের প্রয়োজন নেই।</span>
+              <span>এটি কম্পিউটার জেনারেটেড ডিজিটাল ইনভয়েস। QR স্ক্যান করে পাবলিক ভেরিফিকেশন করা যাবে।</span>
             </div>
-            <span className="font-mono text-[10px]">SCALVIO GUARD Verified</span>
+            {qrDataUrl ? (
+              <a
+                href={verifyUrl || "#"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 rounded-lg border border-border bg-white p-1.5 shrink-0"
+                title="QR স্ক্যান করে রসিদ যাচাই করুন"
+              >
+                <img src={qrDataUrl} alt="Receipt QR Code" className="size-16 rounded" />
+                <span className="text-[10px] font-semibold text-slate-700 pr-1">Scan to<br />Verify</span>
+              </a>
+            ) : (
+              <span className="font-mono text-[10px]">SCALVIO GUARD Verified</span>
+            )}
           </div>
         </div>
 

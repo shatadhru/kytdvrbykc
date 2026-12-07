@@ -196,3 +196,32 @@ export async function executeBkashPayment(
     },
   }
 }
+
+/**
+ * Queries bKash Official Tokenized Checkout Search Transaction API by trxID.
+ */
+export async function searchBkashTransaction(trxID: string) {
+  const config = getConfig()
+  const token = await getBkashToken()
+
+  const response = await fetch(
+    `${config.baseURL}/tokenized/checkout/general/searchTransaction`,
+    {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        authorization: token,
+        'x-app-key': config.appKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ trxID: trxID.trim() }),
+      cache: 'no-store',
+    },
+  )
+
+  const result = await parseBkashJson<any>(response, 'search transaction')
+  if (!response.ok || (result.statusCode && result.statusCode !== '0000')) {
+    throw new Error(result.statusMessage || result.errorMessage || 'Transaction not found on bKash.')
+  }
+  return result
+}

@@ -46,6 +46,9 @@ import {
   BellBoldDuotone,
   Logout2BoldDuotone,
   ShieldCheckBoldDuotone,
+  Book2BoldDuotone,
+  CompassBoldDuotone,
+  WalletMoneyBoldDuotone,
 } from "solar-icon-set"
 
 import { sidebarConfig, type Workspace } from "@/config/sidebar"
@@ -68,6 +71,7 @@ function UserNav({
   unreadCount?: number
 }) {
   const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
 
   return (
     <SidebarGroup>
@@ -89,11 +93,11 @@ function UserNav({
             return (
               <SidebarMenuItem key={item.id}>
                 <SidebarMenuButton
-                  render={<Link href={item.href} />}
+                  render={<Link href={item.href} onClick={() => isMobile && setOpenMobile(false)} />}
                   isActive={isActive}
                   tooltip={item.label}
                   className={cn(
-                    "group/nav transition-colors gap-2.5",
+                    "group/nav transition-colors gap-2.5 min-h-10 md:min-h-8",
                     isCollapsed && "justify-center px-0 size-9 relative"
                   )}
                 >
@@ -141,6 +145,7 @@ function UserNav({
 
 function AdminNav({ isCollapsed }: { isCollapsed: boolean }) {
   const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
 
   return (
     <SidebarGroup>
@@ -161,11 +166,11 @@ function AdminNav({ isCollapsed }: { isCollapsed: boolean }) {
             return (
               <SidebarMenuItem key={item.id}>
                 <SidebarMenuButton
-                  render={<Link href={item.href} />}
+                  render={<Link href={item.href} onClick={() => isMobile && setOpenMobile(false)} />}
                   isActive={isActive}
                   tooltip={item.label}
                   className={cn(
-                    "group/nav transition-colors gap-2.5",
+                    "group/nav transition-colors gap-2.5 min-h-10 md:min-h-8",
                     isCollapsed && "justify-center px-0 size-9"
                   )}
                 >
@@ -325,23 +330,53 @@ function AccountMenu({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => router.push("/dashboard/my-courses")} className="cursor-pointer gap-2.5">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15" style={{ color: "#f59e0b" }}>
+                  <Book2BoldDuotone size={15} color="#f59e0b" aria-hidden="true" />
+                </div>
+                <span>আমার কোর্সসমূহ</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push("/dashboard/smart-study")} className="cursor-pointer gap-2.5">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-emerald-500/15" style={{ color: "#10b981" }}>
+                  <CompassBoldDuotone size={15} color="#10b981" aria-hidden="true" />
+                </div>
+                <span>স্মার্ট স্টাডি</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push("/dashboard/ai")} className="cursor-pointer gap-2.5">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-sky-500/15" style={{ color: "#0ea5e9" }}>
+                  <CompassBoldDuotone size={15} color="#0ea5e9" aria-hidden="true" />
+                </div>
+                <span>Nexa AI সহকারী</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push("/dashboard/payments")} className="cursor-pointer gap-2.5">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-teal-500/15" style={{ color: "#14b8a6" }}>
+                  <WalletMoneyBoldDuotone size={15} color="#14b8a6" aria-hidden="true" />
+                </div>
+                <span>পেমেন্ট রসিদ</span>
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => router.push("/dashboard/profile")} className="cursor-pointer gap-2.5">
                 <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-cyan-500/15" style={{ color: "#06b6d4" }}>
-                  <UserRoundedBoldDuotone size={15} color="#06b6d4" style={{ color: "#06b6d4" }} className="text-cyan-500" aria-hidden="true" />
+                  <UserRoundedBoldDuotone size={15} color="#06b6d4" aria-hidden="true" />
                 </div>
                 <span>শিক্ষার্থী প্রোফাইল</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push("/dashboard/settings/devices")} className="cursor-pointer gap-2.5">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-500/15" style={{ color: "#64748b" }}>
+                  <SettingsBoldDuotone size={15} color="#64748b" aria-hidden="true" />
+                </div>
+                <span>ডিভাইস ও নিরাপত্তা</span>
               </DropdownMenuItem>
               {isAdmin ? (
                 <DropdownMenuItem onClick={() => router.push("/admin")} className="cursor-pointer gap-2.5 text-primary font-medium">
                   <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-fuchsia-500/15" style={{ color: "#d946ef" }}>
-                    <ShieldCheckBoldDuotone size={15} color="#d946ef" style={{ color: "#d946ef" }} className="text-fuchsia-500" aria-hidden="true" />
+                    <ShieldCheckBoldDuotone size={15} color="#d946ef" aria-hidden="true" />
                   </div>
                   <span>এডমিন প্যানেল</span>
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem onClick={() => router.push("/dashboard/notifications")} className="cursor-pointer gap-2.5">
-                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-purple-500/15" style={{ color: "#a855f7" }}>
-                  <BellBoldDuotone size={15} color="#a855f7" style={{ color: "#a855f7" }} className="text-purple-500" aria-hidden="true" />
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-rose-500/15" style={{ color: "#f43f5e" }}>
+                  <BellBoldDuotone size={15} color="#f43f5e" aria-hidden="true" />
                 </div>
                 <span>নোটিফিকেশন</span>
               </DropdownMenuItem>

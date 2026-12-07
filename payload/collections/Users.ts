@@ -59,6 +59,53 @@ export const Users: CollectionConfig = {
       ],
     },
     {
+      name: 'isBanned',
+      type: 'checkbox',
+      defaultValue: false,
+      label: 'Banned / Suspended',
+      access: {
+        update: ({ req }) =>
+          (req.user as (typeof req.user & { role?: string }) | undefined)?.role === 'admin',
+      },
+    },
+    {
+      name: 'banReason',
+      type: 'text',
+      label: 'Ban Reason',
+      access: {
+        update: ({ req }) =>
+          (req.user as (typeof req.user & { role?: string }) | undefined)?.role === 'admin',
+      },
+    },
+    {
+      name: 'aiBanned',
+      type: 'checkbox',
+      defaultValue: false,
+      label: 'Banned from Nexa AI',
+      access: {
+        update: ({ req }) =>
+          (req.user as (typeof req.user & { role?: string }) | undefined)?.role === 'admin',
+      },
+    },
+    {
+      name: 'aiBlockedUntil',
+      type: 'date',
+      label: 'Nexa AI Temporary Block Until',
+      access: {
+        update: ({ req }) =>
+          (req.user as (typeof req.user & { role?: string }) | undefined)?.role === 'admin',
+      },
+    },
+    {
+      name: 'aiBlockReason',
+      type: 'text',
+      label: 'Nexa AI Ban / Block Reason',
+      access: {
+        update: ({ req }) =>
+          (req.user as (typeof req.user & { role?: string }) | undefined)?.role === 'admin',
+      },
+    },
+    {
       name: 'orders',
       type: 'join',
       collection: 'orders',

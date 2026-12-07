@@ -15,6 +15,7 @@ export interface FooterProps {
 
 import { SocialIcons } from '@/components/basic/footer/SocialIcons'
 import { useSiteSettings } from '@/components/basic/context/SiteSettingsContext'
+import { WhatsAppHelplineButton } from '@/components/ui/WhatsAppIcon'
 
 export function Footer({ className = '' }: FooterProps) {
   const currentYear = new Date().getFullYear().toString()
@@ -63,13 +64,19 @@ export function Footer({ className = '' }: FooterProps) {
     setIsLoading(false)
   }, [settings, currentYear])
 
-  return (
-    <footer className={`border-t bg-muted/20 text-muted-foreground text-xs relative overflow-hidden ${className}`}>
-      {/* Subtle top gradient accent */}
-      <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
+  const columnTones = [
+    { pill: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500' },
+    { pill: 'bg-sky-500/15 text-sky-600 dark:text-sky-400', dot: 'bg-sky-500' },
+    { pill: 'bg-amber-500/15 text-amber-600 dark:text-amber-400', dot: 'bg-amber-500' },
+  ]
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 space-y-12">
-        {/* Main Grid: Brand & Newsletter + Navigation Columns */}
+  return (
+    <footer className={`border-t border-emerald-500/25 bg-gradient-to-b from-slate-50/90 via-card to-emerald-500/[0.04] dark:from-[#0d1420] dark:via-[#0b111a] dark:to-[#0d1824] text-muted-foreground text-xs relative overflow-hidden ${className}`}>
+      {/* Colorful /dashboard-style top accent bar */}
+      <div className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-emerald-500 via-sky-500 to-amber-500" />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 space-y-10">
+        {/* Main Grid: Brand & Newsletter + Colorful Navigation Columns */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12">
           {/* Brand & Newsletter Column */}
           <div className="md:col-span-5 space-y-5">
@@ -78,63 +85,72 @@ export function Footer({ className = '' }: FooterProps) {
             </div>
 
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed max-w-sm">
-             এখানে শুধু মুখস্থ নয়—ধারণা বুঝে শেখা, অনুশীলন এবং নিয়মিত মূল্যায়নের মাধ্যমে শিক্ষার্থীদের আত্মবিশ্বাসের সঙ্গে এগিয়ে নেওয়াই আমাদের লক্ষ্য।
+              এখানে শুধু মুখস্থ নয়—ধারণা বুঝে শেখা, অনুশীলন এবং নিয়মিত মূল্যায়নের মাধ্যমে শিক্ষার্থীদের আত্মবিশ্বাসের সঙ্গে এগিয়ে নেওয়াই আমাদের লক্ষ্য।
             </p>
 
             {/* Newsletter Subscription Box */}
-            <div className="pt-2 max-w-sm space-y-2">
-              <span className="text-xs font-bold text-foreground uppercase tracking-wider block">
+            <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] dark:bg-emerald-500/[0.07] p-4 max-w-sm space-y-2.5">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+                <span className="size-2 rounded-full bg-emerald-500" />
                 যুক্ত থাকুন
               </span>
               <NewsletterForm />
             </div>
           </div>
 
-          {/* Navigation Menu Columns (Updated with Teachers, Coordinators, About) */}
+          {/* Navigation Menu Columns with Dashboard-style Colorful Icon Pills */}
           <div className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-6 sm:gap-8">
-            {footerConfig.columns.map((column, colIdx) => (
-              <div key={colIdx} className="space-y-3.5">
-                <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  {column.title}
-                </h4>
-                <ul className="space-y-2.5">
-                  {column.items.map((item, itemIdx) => {
-                    const IconComponent = item.icon
-                    return (
-                      <li key={itemIdx}>
-                        <Link
-                          href={item.href}
-                          target={item.external ? '_blank' : undefined}
-                          rel={item.external ? 'noopener noreferrer' : undefined}
-                          className="group inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          {IconComponent && (
-                            <IconComponent className="size-3.5 text-muted-foreground/70 group-hover:text-primary transition-colors shrink-0" />
-                          )}
-                          <span className="group-hover:translate-x-0.5 transition-transform">
-                            {item.title}
-                          </span>
-                          {item.badge && (
-                            <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
-                              {item.badge}
+            {footerConfig.columns.map((column, colIdx) => {
+              const tone = columnTones[colIdx % columnTones.length]
+              return (
+                <div key={colIdx} className="space-y-3.5">
+                  <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+                    <span className={`size-2 rounded-full ${tone.dot}`} />
+                    <span>{column.title}</span>
+                  </h4>
+                  <ul className="space-y-2">
+                    {column.items.map((item, itemIdx) => {
+                      const IconComponent = item.icon
+                      return (
+                        <li key={itemIdx}>
+                          <Link
+                            href={item.href}
+                            target={item.external ? '_blank' : undefined}
+                            rel={item.external ? 'noopener noreferrer' : undefined}
+                            className="group inline-flex items-center gap-2.5 text-xs text-muted-foreground hover:text-foreground transition-colors py-0.5"
+                          >
+                            {IconComponent && (
+                              <span className={`flex size-6 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-110 ${tone.pill}`}>
+                                <IconComponent className="size-3.5" />
+                              </span>
+                            )}
+                            <span className="group-hover:translate-x-0.5 transition-transform font-medium">
+                              {item.title}
                             </span>
-                          )}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            ))}
+                            {item.badge && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                                {item.badge}
+                              </span>
+                            )}
+                          </Link>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )
+            })}
           </div>
         </div>
 
         {/* Divider with Payment Badges & Social Links */}
-        <div className="pt-8 border-t flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="pt-6 border-t border-border/70 flex flex-col md:flex-row items-center justify-between gap-6">
           {/* Payment Badges (Controlled from Admin) */}
           <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
-            <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap flex items-center gap-1.5">
-              <ShieldCheck className="size-3.5 text-primary" />
+            <span className="text-xs font-semibold text-foreground/85 whitespace-nowrap flex items-center gap-1.5">
+              <span className="flex size-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck className="size-3.5" />
+              </span>
               <span>নিরাপদ পেমেন্ট মাধ্যম:</span>
             </span>
             <PaymentIcons
@@ -144,18 +160,31 @@ export function Footer({ className = '' }: FooterProps) {
             />
           </div>
 
-          {/* Social Links with react-social-icons and shimmer effect */}
-          <SocialIcons
-            socialLinks={socialLinks}
-            isLoading={isLoading}
-            iconSize={30}
-          />
+          {/* Social Links & WhatsApp Helpline */}
+          <div className="flex items-center gap-3">
+            <WhatsAppHelplineButton className="size-9 rounded-full" iconClassName="size-4" />
+            <SocialIcons
+              socialLinks={socialLinks}
+              isLoading={isLoading}
+              iconSize={32}
+            />
+          </div>
         </div>
 
-        {/* Bottom Bar: Copyright Text & Security */}
+        {/* Bottom Bar: Company Info, Copyright Text & Links */}
         <div className="pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-muted-foreground">
-          <p>{copyright}</p>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-center sm:text-left">
+            <p>{copyright}</p>
+            <span className="hidden sm:inline">•</span>
+            <p className="font-medium text-foreground/80">
+              কোম্পানি তথ্য | ট্রেড লাইসেন্স নং : 011B-155E-TIN নম্বর : 476655532048
+            </p>
+          </div>
           <div className="flex items-center gap-4">
+            <Link href="/health" className="hover:text-foreground transition-colors">
+              সিস্টেম হেলথ
+            </Link>
+            <span>•</span>
             <Link href="/auth/privacy" className="hover:text-foreground transition-colors">
               গোপনীয়তা নীতি
             </Link>

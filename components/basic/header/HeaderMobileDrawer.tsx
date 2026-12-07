@@ -18,6 +18,7 @@ import { Separator } from '@/components/ui/separator'
 import { Logo } from '@/components/ui/Logo'
 import { CartIconTrigger } from '@/components/basic/cart'
 import { HeaderThemeToggle } from './HeaderThemeToggle'
+import { WhatsAppHelplineButton } from '@/components/ui/WhatsAppIcon'
 import {
   Menu,
   ChevronDown,
@@ -392,6 +393,7 @@ export function HeaderMobileDrawer({
           </div>
 
           <div className="flex items-center gap-2">
+            <WhatsAppHelplineButton className="size-8" iconClassName="size-4" />
             {showCart && <CartIconTrigger size="sm" />}
           </div>
         </div>

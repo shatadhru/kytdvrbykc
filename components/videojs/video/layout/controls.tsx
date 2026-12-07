@@ -3,7 +3,6 @@ import type { ComponentProps } from 'react';
 
 import { AirPlayButton } from '@/components/videojs/ui/airplay-button';
 import { ButtonTooltip } from '@/components/videojs/ui/button-tooltip';
-import { CaptionsButton } from '@/components/videojs/ui/captions-button';
 import { CastButton } from '@/components/videojs/ui/cast-button';
 import { FullscreenButton } from '@/components/videojs/ui/fullscreen-button';
 import { PiPButton } from '@/components/videojs/ui/pip-button';
@@ -98,9 +97,6 @@ export function DefaultVideoControls({ renderThumbnail }: DefaultVideoControlsPr
               />
             </Controls.Group>
 
-            <ButtonTooltip side="top">
-              <CaptionsButton className={'media-max-lg:hidden'} />
-            </ButtonTooltip>
             <VideoSettingsMenu className={'media-lg:ms-px'} />
           </Controls.Group>
 

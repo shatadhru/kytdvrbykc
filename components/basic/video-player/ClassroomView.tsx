@@ -135,7 +135,7 @@ export default function ClassroomView({
         console.warn('Could not sync course progress:', err)
       })
 
-    return () => {
+  return () => {
       isMounted = false
     }
   }, [course?.slug])
@@ -285,7 +285,7 @@ export default function ClassroomView({
 
   const renderCurriculumItems = (isMobileSheet = false) => {
     if (filteredClasses.length === 0) {
-      return (
+  return (
         <div className="p-6 text-center text-xs text-muted-foreground">
           এই বিষয়ের অধীনে এখনও কোনো ক্লাস পাওয়া যায়নি।
         </div>
@@ -298,7 +298,7 @@ export default function ClassroomView({
       const isPlayable = Boolean(cls.videoHash || cls.videoSource || cls.isFreePreview)
       const isLocked = !isPlayable
 
-      return (
+  return (
         <div
           key={cls.id || idx}
           onClick={() => {
@@ -307,22 +307,22 @@ export default function ClassroomView({
               setMobileCurriculumOpen(false)
             }
           }}
-          className={`group relative flex items-start gap-3 rounded-lg p-3 text-left transition-all cursor-pointer ${
+            className={`group relative flex items-start gap-3 rounded-xl p-3 text-left transition-all cursor-pointer ${
             isActive
-              ? 'bg-primary/10 border border-primary/40 text-foreground shadow-xs'
+              ? 'bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/45 text-foreground shadow-xs'
               : isLocked
-              ? 'bg-card/40 border border-border/50 text-muted-foreground hover:bg-card/70'
-              : 'bg-background border border-border/70 text-foreground hover:bg-muted/50 hover:border-border'
+              ? 'bg-slate-100/70 dark:bg-[#131c2b]/60 border border-border/50 text-muted-foreground hover:bg-slate-100 dark:hover:bg-[#162032]'
+              : 'bg-white dark:bg-[#111927] border border-border/70 text-foreground hover:bg-slate-50 dark:hover:bg-[#162032] hover:border-emerald-500/35'
           }`}
         >
           {/* Play / Lock Icon */}
           <div
             className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors ${
               isActive
-                ? 'bg-primary text-primary-foreground'
+                ? 'bg-emerald-600 text-white shadow-xs'
                 : isLocked
                 ? 'bg-muted/60 text-muted-foreground'
-                : 'bg-muted text-muted-foreground group-hover:bg-muted/80 group-hover:text-foreground'
+                : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 group-hover:bg-emerald-500/15 group-hover:text-emerald-600'
             }`}
           >
             {isLocked ? (
@@ -458,18 +458,29 @@ export default function ClassroomView({
     })
   }
 
+  const materialItems = classes.filter((c) =>
+    Boolean(c.classSlideUrl || c.classNoteUrl || /archive|আর্কাইভ/i.test(c.title))
+  )
+
+  const getMaterialLink = (url: string, fallbackName: string) => {
+    if (url.includes('drive.google.com') || url.includes('docs.google.com')) {
+      return { href: url, external: true }
+    }
+    return { href: getDownloadUrl(url, fallbackName), external: false }
+  }
+
   return (
-    <div className="w-full bg-background text-foreground pb-12">
+    <div className="w-full min-h-screen bg-slate-50/75 dark:bg-[#0b111a] text-foreground pb-12 overflow-x-hidden">
       {/* Top Breadcrumb & Actions Bar */}
-      <div className="border-b border-border bg-card/60 backdrop-blur-md px-4 py-3 sm:px-6">
+      <div className="border-b border-border/70 bg-white/90 dark:bg-[#111927]/90 backdrop-blur-md px-3 py-3 sm:px-6">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20">
-              <BookOpen className="size-5" />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+              <BookOpen className="size-4.5" />
             </div>
-            <div className="truncate">
-              <span className="block text-xs font-medium text-primary">অনলাইন ক্লাসরুম</span>
-              <h1 className="truncate text-sm sm:text-base font-semibold text-foreground">
+            <div className="min-w-0">
+              <span className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">অনলাইন ক্লাসরুম</span>
+              <h1 className="truncate text-sm sm:text-base font-bold text-foreground">
                 {course.title || 'Course Classroom'}
               </h1>
             </div>
@@ -477,11 +488,11 @@ export default function ClassroomView({
 
           <div className="flex items-center gap-2 shrink-0">
             {course.slug && (
-              <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-                <Link href={`/courses/${course.slug}?view=details`}>
+              <Button asChild variant="outline" size="sm" className="h-8 text-xs border-emerald-500/30 hover:bg-emerald-500/10">
+                <Link href={`/dashboard/course/${course.slug}`}>
                   <ArrowLeft className="size-3.5 mr-1" />
-                  <span className="hidden sm:inline">কোর্স বিবরণী</span>
-                  <span className="sm:hidden">বিবরণী</span>
+                  <span className="hidden sm:inline">ওয়েটরুমে ফিরুন</span>
+                  <span className="sm:hidden">ওয়েটরুম</span>
                 </Link>
               </Button>
             )}
@@ -531,12 +542,15 @@ export default function ClassroomView({
               </div>
             </div>
 
-            {/* Mobile View (< lg): Vertical Layout with Tabs [ডেসক্রিপশন | কমেন্ট] */}
+            {/* Mobile View (< lg): Vertical Layout with Tabs [ডেসক্রিপশন | ম্যাটেরিয়ালস | কমেন্ট] */}
             <div className="lg:hidden flex flex-col gap-3">
               <Tabs defaultValue="description" className="w-full">
-                <TabsList className="w-full grid grid-cols-2 h-10 p-1 bg-muted/80 rounded-xl">
+                <TabsList className="w-full grid grid-cols-3 h-auto p-1 bg-muted/80 rounded-xl">
                   <TabsTrigger value="description" className="text-xs font-semibold rounded-lg">
                     ডেসক্রিপশন
+                  </TabsTrigger>
+                  <TabsTrigger value="materials" className="text-xs font-semibold rounded-lg">
+                    ম্যাটেরিয়ালস ({materialItems.length})
                   </TabsTrigger>
                   <TabsTrigger value="comments" className="text-xs font-semibold rounded-lg">
                     কমেন্ট
@@ -677,7 +691,73 @@ export default function ClassroomView({
                   </div>
                 </TabsContent>
 
-                {/* Tab 2: কমেন্ট */}
+                {/* Tab 2: ম্যাটেরিয়ালস */}
+                <TabsContent value="materials" className="mt-3">
+                  <div className="rounded-xl border border-border bg-card p-3.5 shadow-xs space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                        <Presentation className="size-3.5 text-orange-500" />
+                        ক্লাস স্লাইড, নোট ও আর্কাইভ ম্যাটেরিয়ালস
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {materialItems.length}টি
+                      </span>
+                    </div>
+                    {materialItems.length === 0 ? (
+                      <p className="text-xs text-muted-foreground py-4 text-center">
+                        এই কোর্সে এখনো কোনো ড্রাইভ স্লাইড বা আর্কাইভ ম্যাটেরিয়াল যুক্ত করা হয়নি।
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                        {materialItems.map((m) => (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 p-2.5"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-foreground truncate">{m.title}</p>
+                              <p className="text-[10px] text-muted-foreground truncate">
+                                {m.subjectName || 'সাধারণ'}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {m.classSlideUrl && (() => {
+                                const link = getMaterialLink(m.classSlideUrl, m.classSlideName || 'Slide')
+                                return (
+                                  <a
+                                    href={link.href}
+                                    target={link.external ? '_blank' : undefined}
+                                    rel={link.external ? 'noopener noreferrer' : undefined}
+                                    className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 border border-orange-500/30 px-2 py-1 text-[11px] font-semibold text-orange-600 dark:text-orange-400 hover:bg-orange-500/20"
+                                  >
+                                    <ExternalLink className="size-3" />
+                                    <span>{/archive|আর্কাইভ/i.test(m.title) ? 'আর্কাইভ' : 'স্লাইড'}</span>
+                                  </a>
+                                )
+                              })()}
+                              {m.classNoteUrl && (() => {
+                                const link = getMaterialLink(m.classNoteUrl, m.classNoteName || 'Note')
+                                return (
+                                  <a
+                                    href={link.href}
+                                    target={link.external ? '_blank' : undefined}
+                                    rel={link.external ? 'noopener noreferrer' : undefined}
+                                    className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 border border-blue-500/30 px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                                  >
+                                    <FileText className="size-3" />
+                                    <span>নোট</span>
+                                  </a>
+                                )
+                              })()}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </TabsContent>
+
+                {/* Tab 3: কমেন্ট */}
                 <TabsContent value="comments" className="mt-3">
                   {currentClass?.id && (
                     <LessonCommentsSection
@@ -769,43 +849,113 @@ export default function ClassroomView({
                     <BookOpen className="size-3.5 text-primary" />
                     লেকচার রিসোর্স:
                   </span>
-                  {currentClass?.classSlideUrl && (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs font-medium gap-1.5 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50"
-                    >
-                      <a
-                        href={getDownloadUrl(currentClass.classSlideUrl, currentClass.classSlideName || 'Class-Slide')}
-                        download={currentClass.classSlideName || 'Class-Slide.pptx'}
+                  {currentClass?.classSlideUrl && (() => {
+                    const link = getMaterialLink(currentClass.classSlideUrl, currentClass.classSlideName || 'Class-Slide')
+                    return (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs font-medium gap-1.5 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50"
                       >
-                        <Presentation className="size-3.5 text-orange-500" />
-                        <span>ক্লাস স্লাইড</span>
-                        <Download className="size-3 ml-0.5 opacity-70" />
-                      </a>
-                    </Button>
-                  )}
-                  {currentClass?.classNoteUrl && (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs font-medium gap-1.5 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 hover:border-blue-500/50"
-                    >
-                      <a
-                        href={getDownloadUrl(currentClass.classNoteUrl, currentClass.classNoteName || 'Class-Note')}
-                        download={currentClass.classNoteName || 'Class-Note.pdf'}
+                        <a
+                          href={link.href}
+                          target={link.external ? '_blank' : undefined}
+                          rel={link.external ? 'noopener noreferrer' : undefined}
+                          download={link.external ? undefined : currentClass.classSlideName || 'Class-Slide.pptx'}
+                        >
+                          <Presentation className="size-3.5 text-orange-500" />
+                          <span>ক্লাস স্লাইড</span>
+                          {link.external ? <ExternalLink className="size-3 ml-0.5 opacity-70" /> : <Download className="size-3 ml-0.5 opacity-70" />}
+                        </a>
+                      </Button>
+                    )
+                  })()}
+                  {currentClass?.classNoteUrl && (() => {
+                    const link = getMaterialLink(currentClass.classNoteUrl, currentClass.classNoteName || 'Class-Note')
+                    return (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs font-medium gap-1.5 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 hover:border-blue-500/50"
                       >
-                        <FileText className="size-3.5 text-blue-500" />
-                        <span>ক্লাস নোট</span>
-                        <Download className="size-3 ml-0.5 opacity-70" />
-                      </a>
-                    </Button>
-                  )}
+                        <a
+                          href={link.href}
+                          target={link.external ? '_blank' : undefined}
+                          rel={link.external ? 'noopener noreferrer' : undefined}
+                          download={link.external ? undefined : currentClass.classNoteName || 'Class-Note.pdf'}
+                        >
+                          <FileText className="size-3.5 text-blue-500" />
+                          <span>ক্লাস নোট</span>
+                          {link.external ? <ExternalLink className="size-3 ml-0.5 opacity-70" /> : <Download className="size-3 ml-0.5 opacity-70" />}
+                        </a>
+                      </Button>
+                    )
+                  })()}
                 </div>
               )}
             </div>
+
+            {/* Desktop Only: Course Materials & Archive Section */}
+            {materialItems.length > 0 && (
+              <div className="hidden lg:block rounded-xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <Presentation className="size-4 text-orange-500" />
+                    <span>কোর্স ম্যাটেরিয়ালস, স্লাইড ও আর্কাইভ</span>
+                  </h3>
+                  <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                    {materialItems.length} টি রিসোর্স
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                  {materialItems.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/25 p-2.5 hover:border-primary/40 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-foreground truncate">{m.title}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {m.subjectName || 'সাধারণ'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {m.classSlideUrl && (() => {
+                          const link = getMaterialLink(m.classSlideUrl, m.classSlideName || 'Slide')
+                          return (
+                            <a
+                              href={link.href}
+                              target={link.external ? '_blank' : undefined}
+                              rel={link.external ? 'noopener noreferrer' : undefined}
+                              className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 border border-orange-500/30 px-2.5 py-1 text-[11px] font-semibold text-orange-600 dark:text-orange-400 hover:bg-orange-500/20"
+                            >
+                              <ExternalLink className="size-3" />
+                              <span>{/archive|আর্কাইভ/i.test(m.title) ? 'আর্কাইভ' : 'স্লাইড'}</span>
+                            </a>
+                          )
+                        })()}
+                        {m.classNoteUrl && (() => {
+                          const link = getMaterialLink(m.classNoteUrl, m.classNoteName || 'Note')
+                          return (
+                            <a
+                              href={link.href}
+                              target={link.external ? '_blank' : undefined}
+                              rel={link.external ? 'noopener noreferrer' : undefined}
+                              className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 border border-blue-500/30 px-2.5 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                            >
+                              <FileText className="size-3" />
+                              <span>নোট</span>
+                            </a>
+                          )
+                        })()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Desktop Only: Lesson Comments & Discussion Section */}
             {currentClass?.id && (
@@ -865,7 +1015,8 @@ export default function ClassroomView({
                     const count = classes.filter(
                       (c) => c.subjectSlug.toLowerCase() === sub.slug.toLowerCase()
                     ).length
-                    return (
+
+  return (
                       <button
                         key={sub.slug}
                         type="button"
@@ -931,7 +1082,8 @@ export default function ClassroomView({
                 const count = classes.filter(
                   (c) => c.subjectSlug.toLowerCase() === sub.slug.toLowerCase()
                 ).length
-                return (
+
+  return (
                   <button
                     key={sub.slug}
                     type="button"

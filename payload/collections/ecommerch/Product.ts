@@ -10,6 +10,7 @@ import {
 } from '@payloadcms/richtext-lexical'
 
 import { QURAN_MOTIVATIONAL_VERSES } from '@/payload/data/quranVerses'
+import { unicodeSlugify } from '@/payload/utils/unicodeSlug'
 
 const adminOnlyFieldAccess: FieldAccess = ({ req }) => {
   return (req?.user as { role?: string })?.role === 'admin'
@@ -277,6 +278,8 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
       introductoryVideo: true,
       priceInBDT: true,
       _status: true,
+      showOnHomepage: true,
+      homepageOrder: true,
       teachers: true,
       categories: true,
     },
@@ -309,9 +312,7 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
                 }
               }
             }
-            if (flattened.length > 0) {
-              ;(data as any).lessons = flattened
-            }
+            ;(data as any).lessons = flattened
           } else if (
             Array.isArray(data.lessons) &&
             data.lessons.length > 0 &&
@@ -397,6 +398,70 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
     fields: [
       { name: 'title', type: 'text', required: true },
       {
+        type: 'row',
+        fields: [
+          {
+            name: 'showOnHomepage',
+            type: 'checkbox',
+            label: 'Show on Homepage',
+            defaultValue: false,
+            admin: {
+              width: '50%',
+              description: 'Enable to feature this course on the homepage.',
+            },
+          },
+          {
+            name: 'homepageOrder',
+            type: 'number',
+            label: 'Homepage Display Order',
+            defaultValue: 0,
+            admin: {
+              width: '50%',
+              description: 'Lower numbers appear first on the homepage.',
+            },
+          },
+        ],
+      },
+      {
+        type: 'row',
+        fields: [
+          {
+            name: 'originalPriceInBDT',
+            type: 'number',
+            label: 'Original / Crossed Price (BDT)',
+            admin: {
+              width: '50%',
+              description: 'Optional higher price shown crossed out next to the current price (e.g. 2000).',
+            },
+          },
+          {
+            name: 'facebookGroupUrl',
+            type: 'text',
+            label: 'Facebook Private Group URL',
+            admin: {
+              width: '50%',
+              placeholder: 'https://www.facebook.com/groups/...',
+            },
+          },
+        ],
+      },
+      {
+        name: 'archiveCourses',
+        type: 'relationship',
+        relationTo: 'products',
+        hasMany: true,
+        label: 'Linked Archive Courses (আর্কাইভ কোর্স)',
+        admin: {
+          description: 'Enrolled students will also get access to these linked archive courses.',
+        },
+      },
+      {
+        name: 'waitroomNotice',
+        type: 'textarea',
+        label: 'Waitroom Notice & Instructions (Markdown + LaTeX)',
+        required: false,
+      },
+      {
         type: 'tabs',
         tabs: [
           {
@@ -451,6 +516,41 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
                 }),
                 label: false,
                 required: false,
+              },
+              {
+                name: 'overviewContent',
+                type: 'textarea',
+                label: 'Course Overview, Notice & LaTeX Content',
+                required: false,
+                admin: {
+                  description: 'Supports Markdown links [text](https://...), bold **text**, lists, and LaTeX ($...$ / $$...$$).',
+                },
+              },
+              {
+                name: 'materialLinks',
+                type: 'array',
+                label: 'Course Material Buttons',
+                required: false,
+                fields: [
+                  {
+                    name: 'label',
+                    type: 'text',
+                    required: true,
+                    label: 'Button Label',
+                  },
+                  {
+                    name: 'url',
+                    type: 'text',
+                    required: true,
+                    label: 'Material URL',
+                  },
+                  {
+                    name: 'requiresEnrollment',
+                    type: 'checkbox',
+                    defaultValue: true,
+                    label: 'Lock Until Purchased',
+                  },
+                ],
               },
               {
                 name: 'gallery',
@@ -649,7 +749,9 @@ export const ProductsCollection: CollectionOverride = ({ defaultCollection }) =>
         hasMany: true,
         relationTo: 'categories',
       },
-      slugField(),
+      slugField({
+        slugify: unicodeSlugify,
+      }),
     ],
   }
 }

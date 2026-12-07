@@ -69,11 +69,27 @@ export default async function CoursesPage({ searchParams }: CoursesPageProps) {
       depth: 0,
     })
 
-    categories = categoriesResult.docs.map((cat: any) => ({
-      id: cat.id,
-      title: cat.title,
-      slug: cat.slug,
-    }))
+    const getCategoryRank = (cat: { title?: string; slug?: string }) => {
+      const text = `${cat.slug || ''} ${cat.title || ''}`.toLowerCase()
+      if (text.includes('2027') || text.includes('ssc-27') || text.includes('ssc27')) return 0
+      if (text.includes('2028') || text.includes('ssc-28') || text.includes('ssc28')) return 1
+      if (text.includes('combo') || text.includes('কম্বো')) return 2
+      if (text.includes('free') || text.includes('ফ্রি')) return 3
+      if (text.includes('2026') || text.includes('ssc-26') || text.includes('ssc26')) return 4
+      return 5
+    }
+
+    categories = categoriesResult.docs
+      .map((cat: any) => ({
+        id: cat.id,
+        title: cat.title,
+        slug: cat.slug,
+      }))
+      .filter((c) => {
+        const t = `${c.slug || ''} ${c.title || ''}`.toLowerCase()
+        return !t.includes('2026') && !t.includes('ssc-26') && !t.includes('ssc 26') && !t.includes('২৬')
+      })
+      .sort((a, b) => getCategoryRank(a) - getCategoryRank(b))
 
     // 2. Fetch admin-managed active offer banner for courses page
     try {
@@ -83,6 +99,7 @@ export default async function CoursesPage({ searchParams }: CoursesPageProps) {
         where: {
           and: [
             { isActive: { equals: true } },
+            { badge: { not_equals: 'IMAGE_POPUP' } },
             {
               or: [
                 { placement: { equals: 'courses' } },
@@ -202,7 +219,26 @@ export default async function CoursesPage({ searchParams }: CoursesPageProps) {
       sort: sortOption,
     })
 
-    courses = coursesResult.docs
+    // Disable/hide SSC 26 courses on public listing & prioritize 1500 BDT + paid courses first
+    courses = coursesResult.docs.filter((c: any) => {
+      const text = `${c.title || ''} ${c.slug || ''}`.toLowerCase()
+      return (
+        !text.includes('ssc-26') &&
+        !text.includes('ssc 26') &&
+        !text.includes('২০২৬') &&
+        !text.includes('2026')
+      )
+    })
+
+    if (sort === 'newest') {
+      const getCourseRank = (course: any) => {
+        const p = Number(course.priceInBDT || 0)
+        if (p === 1500) return 0
+        if (p > 0) return 1
+        return 2
+      }
+      courses = [...courses].sort((a, b) => getCourseRank(a) - getCourseRank(b))
+    }
   } catch (error) {
     console.error('Failed to fetch courses/categories from Payload:', error)
   }
@@ -246,7 +282,7 @@ export default async function CoursesPage({ searchParams }: CoursesPageProps) {
             sortOrder={sort}
           />
 
-          {/* Course Grid */}
+          {/* Course Grids (Paid Courses First, Free Courses Separate Below) */}
           {courses.length === 0 ? (
             <div className="py-20 text-center rounded-2xl border border-dashed border-border bg-muted/20">
               <BookOpen className="size-10 text-muted-foreground/60 mx-auto mb-3" />
@@ -255,17 +291,51 @@ export default async function CoursesPage({ searchParams }: CoursesPageProps) {
                 আপনার অনুসন্ধানের সাথে মিল রেখে কোনো কোর্স খুঁজে পাওয়া যায়নি। দয়া করে অন্য কোনো বিষয় বা কি-ওয়ার্ড দিয়ে চেষ্টা করুন।
               </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-              {courses.map((course: any) => (
-                <CourseCard
-                  key={course.id}
-                  course={course}
-                  isEnrolled={enrolledCourseIds.has(String(course.id))}
-                />
-              ))}
-            </div>
-          )}
+          ) : (() => {
+            const paidCourses = courses.filter((c: any) => Number(c.priceInBDT || 0) > 0)
+            const freeCourses = courses.filter((c: any) => Number(c.priceInBDT || 0) <= 0)
+            return (
+              <div className="space-y-12">
+                {paidCourses.length > 0 && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <h2 className="text-lg sm:text-xl font-bold text-foreground">
+                        প্রিমিয়াম কোর্সসমূহ ({paidCourses.length})
+                      </h2>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+                      {paidCourses.map((course: any) => (
+                        <CourseCard
+                          key={course.id}
+                          course={course}
+                          isEnrolled={enrolledCourseIds.has(String(course.id))}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {freeCourses.length > 0 && (
+                  <div className="space-y-4 pt-2">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <h2 className="text-lg sm:text-xl font-bold text-foreground">
+                        ফ্রি কোর্স ও রিভিশন ব্যাচ ({freeCourses.length})
+                      </h2>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+                      {freeCourses.map((course: any) => (
+                        <CourseCard
+                          key={course.id}
+                          course={course}
+                          isEnrolled={enrolledCourseIds.has(String(course.id))}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
         </div>
       </main>
 

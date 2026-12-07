@@ -78,8 +78,6 @@ export const headerConfig: HeaderConfig = {
       title: 'কোর্সসমূহ',
       href: '/courses',
       icon: GraduationCap,
-      badge: 'জনপ্রিয়',
-      badgeVariant: 'teal',
     },
     {
       id: 'resources',

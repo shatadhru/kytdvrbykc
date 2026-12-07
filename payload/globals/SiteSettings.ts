@@ -751,6 +751,23 @@ export const SiteSettings: GlobalConfig = {
         },
       ],
     },
+    {
+      name: "smartStudy",
+      type: "group",
+      label: "Smart Study Planner (Others)",
+      fields: [
+        { name: "enabled", type: "checkbox", defaultValue: true },
+        { name: "defaultExamLabel", type: "text", defaultValue: "SSC 2027 সম্ভাব্য বোর্ড পরীক্ষা" },
+        { name: "defaultExamDate", type: "text", defaultValue: "2027-02-15" },
+        { name: "defaultDailyTarget", type: "number", defaultValue: 2 },
+        { name: "priorityOrder", type: "text", defaultValue: "গণিত, উচ্চতর গণিত, পদার্থবিজ্ঞান, রসায়ন" },
+        {
+          name: "studyTip",
+          type: "textarea",
+          defaultValue: "প্রতিদিন অন্তত ১টি মূল ক্লাস ও ১টি রিভিশন নোট শেষ করলে পরীক্ষার আগেই সিলেবাস ১০০% সম্পন্ন হবে।",
+        },
+      ],
+    },
   ],
   hooks: {
     afterChange: [

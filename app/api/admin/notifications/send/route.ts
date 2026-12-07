@@ -4,6 +4,8 @@ import config from "@payload-config"
 import { getServerSession } from "@delmaredigital/payload-better-auth"
 import { sendBroadcastEmail } from "@/utils/sendEmail"
 import { enqueueNotificationBroadcast } from "@/payload/lib/queue/rabbitmq"
+import { sendSms } from "../../../../../lib/sms"
+import { normalizeBdPhoneNumber } from "@/payload/lib/sms/portaSms"
 import {
   saveBroadcastRecord,
   getBroadcastHistory,
@@ -13,14 +15,15 @@ import {
 } from "@/utils/notifications/storage"
 
 interface SendNotificationBody {
-  target: "all" | "specific" | "role" | "bulk"
+  target: "all" | "specific" | "role" | "bulk" | "course"
   specificEmail?: string
+  courseId?: string
   role?: "admin" | "user"
   bulkEmails?: string
   title: string
   message: string
   priority?: "info" | "announcement" | "security" | "urgent"
-  channels: ("in_app" | "email")[]
+  channels: ("in_app" | "email" | "sms")[]
   actionUrl?: string
   actionText?: string
   imageUrl?: string
@@ -64,10 +67,9 @@ export async function GET(req: NextRequest) {
       })
     } catch (e) {
       console.warn("Could not query users collection directly:", e)
-      // Fallback defaults for fresh dev environment
-      totalUsers = 1284
-      adminCount = 4
-      regularCount = 1280
+      totalUsers = 0
+      adminCount = 0
+      regularCount = 0
     }
 
     const broadcasts = getBroadcastHistory()
@@ -112,6 +114,7 @@ export async function POST(req: NextRequest) {
     const {
       target,
       specificEmail,
+      courseId,
       role,
       bulkEmails,
       title,
@@ -121,7 +124,7 @@ export async function POST(req: NextRequest) {
       actionUrl,
       actionText,
       imageUrl,
-    } = body
+    } = body as SendNotificationBody & { courseId?: string }
 
     if (!title || !title.trim()) {
       return NextResponse.json({ error: "Title is required." }, { status: 400 })
@@ -141,6 +144,7 @@ export async function POST(req: NextRequest) {
     interface Recipient {
       email: string
       name?: string | null
+      phone?: string | null
     }
 
     let recipients: Recipient[] = []
@@ -157,6 +161,7 @@ export async function POST(req: NextRequest) {
         recipients = allUsers.docs.map((u: any) => ({
           email: u.email,
           name: u.name || null,
+          phone: u.phone || null,
         }))
       } catch (e) {
         console.warn("Could not fetch all users from payload:", e)
@@ -198,8 +203,9 @@ export async function POST(req: NextRequest) {
       const trimmedEmail = specificEmail.trim().toLowerCase()
       targetSummary = trimmedEmail
 
-      // Find user name if exists
+      // Find user name & phone if exists
       let matchedName: string | null = null
+      let matchedPhone: string | null = null
       try {
         const found = await payload.find({
           collection: "users",
@@ -208,12 +214,13 @@ export async function POST(req: NextRequest) {
         })
         if (found.docs.length > 0) {
           matchedName = (found.docs[0] as any).name || null
+          matchedPhone = (found.docs[0] as any).phone || null
         }
       } catch (e) {
         // ignore
       }
 
-      recipients = [{ email: trimmedEmail, name: matchedName }]
+      recipients = [{ email: trimmedEmail, name: matchedName, phone: matchedPhone }]
     } else if (target === "bulk") {
       if (!bulkEmails || !bulkEmails.trim()) {
         return NextResponse.json(
@@ -240,6 +247,39 @@ export async function POST(req: NextRequest) {
 
       targetSummary = `Bulk List (${validEmails.length} recipients)`
       recipients = validEmails.map((email) => ({ email, name: null }))
+    } else if (target === "course") {
+      if (!courseId || !courseId.trim()) {
+        return NextResponse.json(
+          { error: "Course ID is required for course targeting." },
+          { status: 400 }
+        )
+      }
+      targetSummary = `Course: ${courseId.trim()}`
+      const enrRes = await payload.find({
+        collection: "enrollments" as any,
+        where: {
+          and: [
+            { course: { equals: courseId.trim() } },
+            { status: { equals: "active" } },
+          ],
+        },
+        depth: 1,
+        limit: 5000,
+        overrideAccess: true,
+      })
+      const seen = new Set<string>()
+      for (const enr of enrRes.docs as any[]) {
+        const student = typeof enr.student === "object" && enr.student ? enr.student : null
+        const email = student?.email?.toLowerCase()
+        if (email && !seen.has(email)) {
+          seen.add(email)
+          recipients.push({
+            email,
+            name: student?.name || null,
+            phone: student?.phone || null,
+          })
+        }
+      }
     } else {
       return NextResponse.json({ error: "Invalid target type specified." }, { status: 400 })
     }
@@ -295,6 +335,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let smsSentCount = 0
+    if (channels.includes("sms")) {
+      const smsBody = `${title.trim()}: ${message.trim()}`.slice(0, 320)
+      const uniquePhones = Array.from(
+        new Set(
+          recipients
+            .map((r) => (r.phone ? normalizeBdPhoneNumber(r.phone) : null))
+            .filter((p): p is string => Boolean(p))
+        )
+      )
+      for (const to of uniquePhones) {
+        try {
+          await sendSms({ to, msg: smsBody })
+          smsSentCount++
+        } catch (err) {
+          console.error(`SMS failed for ${to}:`, err)
+        }
+      }
+    }
+
     const broadcastStatus: "delivered" | "partial" | "failed" =
       channels.includes("email") && emailDeliveredCount === 0 && recipients.length > 0
         ? "failed"
@@ -331,6 +391,7 @@ export async function POST(req: NextRequest) {
         recipientsCount: recipients.length,
         emailDeliveredCount,
         emailFailedCount,
+        smsSentCount,
         inAppCount: channels.includes("in_app") ? recipients.length : 0,
       },
     })

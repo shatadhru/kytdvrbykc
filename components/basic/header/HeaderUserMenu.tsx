@@ -29,6 +29,8 @@ import {
   FileText,
   Activity,
   HelpCircle,
+  Shield,
+  Calendar,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { HeaderAuthConfig } from '@/config/header'
@@ -227,27 +229,43 @@ export function HeaderUserMenu({
             </DropdownMenuItem>
 
             <DropdownMenuItem
-              onClick={() => router.push('/dashboard/orders')}
+              onClick={() => router.push('/routin')}
               className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
             >
-              <Receipt className="size-4 text-sky-600 dark:text-sky-400" />
+              <Calendar className="size-4 text-teal-600 dark:text-teal-400" />
+              <span>ক্লাস রুটিন ও PDF</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/smart-study')}
+              className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
+            >
+              <Activity className="size-4 text-teal-600 dark:text-teal-400" />
+              <span>স্মার্ট স্টাডি প্ল্যানার</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/ai')}
+              className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
+            >
+              <FileText className="size-4 text-sky-600 dark:text-sky-400" />
+              <span>Nexa AI সহকারী</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => router.push('/dashboard/payments')}
+              className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
+            >
+              <Receipt className="size-4 text-amber-600 dark:text-amber-400" />
               <span>পেমেন্ট রসিদ ও অর্ডার</span>
             </DropdownMenuItem>
 
             <DropdownMenuItem
-              onClick={() => router.push('/dashboard/files')}
+              onClick={() => router.push('/dashboard/settings/devices')}
               className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
             >
-              <FileText className="size-4 text-amber-600 dark:text-amber-400" />
-              <span>ডাউনলোডকৃত ফাইল ও নোট</span>
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => router.push('/dashboard/activity')}
-              className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
-            >
-              <Activity className="size-4 text-purple-600 dark:text-purple-400" />
-              <span>অগ্রগতি ও পরিসংখ্যান</span>
+              <Shield className="size-4 text-rose-600 dark:text-rose-400" />
+              <span>ডিভাইস ও নিরাপত্তা</span>
             </DropdownMenuItem>
           </DropdownMenuGroup>
 
@@ -271,7 +289,7 @@ export function HeaderUserMenu({
             </DropdownMenuItem>
 
             <DropdownMenuItem
-              onClick={() => router.push('/contact')}
+              onClick={() => router.push('/dashboard/support')}
               className="gap-2.5 text-xs py-1.5 font-medium cursor-pointer rounded-lg"
             >
               <HelpCircle className="size-4 text-muted-foreground" />
@@ -279,13 +297,22 @@ export function HeaderUserMenu({
             </DropdownMenuItem>
 
             {isAdmin && (
-              <DropdownMenuItem
-                onClick={() => window.open(authConfig.adminUrl, '_blank')}
-                className="gap-2.5 text-xs py-1.5 font-semibold text-primary cursor-pointer rounded-lg"
-              >
-                <Database className="size-4 text-primary" />
-                <span>এডমিন প্যানেল</span>
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuItem
+                  onClick={() => router.push('/dashboard/ai-admin')}
+                  className="gap-2.5 text-xs py-1.5 font-semibold text-sky-600 dark:text-sky-400 cursor-pointer rounded-lg"
+                >
+                  <Shield className="size-4 text-sky-600 dark:text-sky-400" />
+                  <span>Nexa AI কন্ট্রোল</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => window.open(authConfig.adminUrl, '_blank')}
+                  className="gap-2.5 text-xs py-1.5 font-semibold text-primary cursor-pointer rounded-lg"
+                >
+                  <Database className="size-4 text-primary" />
+                  <span>এডমিন প্যানেল</span>
+                </DropdownMenuItem>
+              </>
             )}
           </DropdownMenuGroup>
 

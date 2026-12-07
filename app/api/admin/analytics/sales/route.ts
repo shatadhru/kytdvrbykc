@@ -1,162 +1,212 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getPayload } from 'payload'
-import config from '@payload-config'
-import { getServerSession } from '@delmaredigital/payload-better-auth'
+import { requireAdminAnalyticsSession } from '@/lib/analytics/auth'
+import {
+  fetchAllProductsMap,
+  getErrorMessage,
+  getOrderAmount,
+  getOrderCustomerName,
+  getOrderPaymentRef,
+  getOrderTrxId,
+  type AnalyticsOrderLike,
+} from '@/lib/analytics/aggregation'
+import { resolveDateRange } from '@/lib/analytics/dhakaTime'
 import { extractCleanId } from '@/utils/extractId'
 
-// shortcut: aggregate sales and remaining target by period and course
 export async function GET(req: NextRequest) {
+  const auth = await requireAdminAnalyticsSession(req)
+  if (!auth.ok) return auth.response
+
   try {
-    const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
-
-    // Security: Only admins can view sales analytics
-    if (!session?.user?.id || (session.user as any).role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized: Admin access required.' }, { status: 403 })
-    }
-
     const { searchParams } = new URL(req.url)
-    const period = searchParams.get('period') || 'all' // 'monthly' | 'yearly' | 'all'
-    const targetPerCourse = Math.max(1, Number(searchParams.get('target')) || 500)
+    const orderId = searchParams.get('orderId')?.trim()
 
-    const now = new Date()
-    const currentYear = Number(searchParams.get('year')) || now.getFullYear()
-    const currentMonth = Number(searchParams.get('month')) || now.getMonth() + 1 // 1-indexed
+    const productTitleMap = await fetchAllProductsMap(auth.payload)
 
-    // 1. Fetch all courses (products)
-    const coursesRes = await payload.find({
-      collection: 'products',
-      limit: 200,
-      depth: 0,
-      overrideAccess: true,
-    })
+    // Single order detail view
+    if (orderId) {
+      const order = (await auth.payload
+        .findByID({
+          collection: 'orders',
+          id: orderId,
+          depth: 1,
+          overrideAccess: true,
+        })
+        .catch(() => null)) as AnalyticsOrderLike | null
 
-    // 2. Build course map
-    const courseStatsMap = new Map<
-      string,
-      {
-        id: string
-        title: string
-        slug: string
-        price: number
-        soldUnits: number
-        revenue: number
+      if (!order) {
+        return NextResponse.json({ error: 'Order not found.' }, { status: 404 })
       }
-    >()
 
-    for (const c of coursesRes.docs) {
-      const cid = extractCleanId(c.id)
-      const price = typeof (c as any).priceInBDT === 'number'
-        ? (c as any).priceInBDT
-        : typeof (c as any).price === 'number'
-        ? (c as any).price
-        : 0
-
-      courseStatsMap.set(cid, {
-        id: cid,
-        title: (c as any).title || 'Untitled Course',
-        slug: (c as any).slug || '',
-        price,
-        soldUnits: 0,
-        revenue: 0,
-      })
-    }
-
-    // 3. Fetch paid orders
-    const ordersRes = await payload.find({
-      collection: 'orders',
-      where: {
-        paymentStatus: { equals: 'paid' },
-      },
-      limit: 5000,
-      depth: 0,
-      overrideAccess: true,
-    })
-
-    // 4. Filter orders by date period
-    const filteredOrders = ordersRes.docs.filter((order: any) => {
-      const orderDate = new Date(order.createdAt || order.updatedAt)
-      if (isNaN(orderDate.getTime())) return true
-
-      if (period === 'monthly') {
-        return (
-          orderDate.getFullYear() === currentYear &&
-          orderDate.getMonth() + 1 === currentMonth
-        )
-      } else if (period === 'yearly') {
-        return orderDate.getFullYear() === currentYear
-      }
-      return true
-    })
-
-    // 5. Aggregate item sales per course
-    for (const order of filteredOrders) {
-      const items = Array.isArray(order.items) ? order.items : []
-      for (const item of items) {
-        const pid = extractCleanId(item.product)
-        const qty = Math.max(1, Number(item.quantity) || 1)
-        const stat = courseStatsMap.get(pid)
-        if (stat) {
-          stat.soldUnits += qty
-          stat.revenue += stat.price * qty
-        }
-      }
-    }
-
-    // 6. Calculate targets and breakdown
-    let totalSoldUnits = 0
-    let totalRevenue = 0
-
-    const courseBreakdown = Array.from(courseStatsMap.values())
-      .map((stat) => {
-        totalSoldUnits += stat.soldUnits
-        totalRevenue += stat.revenue
-
-        const targetUnits = targetPerCourse
-        const remainingTarget = Math.max(0, targetUnits - stat.soldUnits)
-        const targetPercent = Math.min(100, Math.round((stat.soldUnits / targetUnits) * 100))
-
+      const items = (Array.isArray(order.items) ? order.items : []).map((it) => {
+        const pid = extractCleanId(it.product)
+        const meta = productTitleMap.get(pid)
+        const objTitle =
+          typeof it.product === 'object' && it.product !== null ? it.product.title : undefined
         return {
-          id: stat.id,
-          title: stat.title,
-          slug: stat.slug,
-          price: stat.price,
-          soldUnits: stat.soldUnits,
-          targetUnits,
-          remainingTarget,
-          targetPercent,
-          revenue: stat.revenue,
-          isTargetAchieved: stat.soldUnits >= targetUnits,
+          productId: pid,
+          title: objTitle || meta?.title || 'Course',
+          quantity: Math.max(1, Number(it.quantity) || 1),
+          unitPrice: meta?.price || 0,
         }
       })
-      .sort((a, b) => b.soldUnits - a.soldUnits)
 
-    const totalCourses = courseBreakdown.length
-    const totalTargetUnits = totalCourses * targetPerCourse
-    const totalRemainingTarget = Math.max(0, totalTargetUnits - totalSoldUnits)
-    const overallTargetPercent = totalTargetUnits > 0
-      ? Math.min(100, Math.round((totalSoldUnits / totalTargetUnits) * 100))
-      : 0
+      return NextResponse.json({
+        success: true,
+        order: {
+          id: String(order.id),
+          orderNumber: `UTM-${String(order.id).slice(-8).toUpperCase()}`,
+          customerName: getOrderCustomerName(order),
+          customerEmail: order.customerEmail || '',
+          city: order.shippingAddress?.city || '',
+          items,
+          amount: getOrderAmount(order),
+          currency: order.currency || 'BDT',
+          paymentMethod: order.paymentMethod || 'bkash',
+          paymentStatus: order.status === 'refunded' ? 'refunded' : order.paymentStatus || 'pending',
+          orderStatus: order.status || 'processing',
+          trxId: getOrderTrxId(order),
+          paymentRef: getOrderPaymentRef(order),
+          nagadSender: order.nagad?.senderNumber || '',
+          verificationNote: order.nagad?.verificationNote || '',
+          confirmationSmsSent: Boolean(order.confirmationSmsSent),
+          confirmationEmailSent: Boolean(order.confirmationEmailSent),
+          createdAt: order.createdAt || '',
+          updatedAt: order.updatedAt || '',
+        },
+      })
+    }
+
+    // List mode with filters, sorting, pagination
+    const page = Math.max(1, Number(searchParams.get('page')) || 1)
+    const limit = Math.min(50, Math.max(1, Number(searchParams.get('limit')) || 15))
+    const search = (searchParams.get('search') || '').trim().toLowerCase()
+    const normalizedIdSearch = search.replace(/^utm-/, '')
+    const statusFilter = searchParams.get('status') || 'all'
+    const methodFilter = searchParams.get('method') || 'all'
+    const sortBy = searchParams.get('sortBy') === 'amount' ? 'amount' : 'createdAt'
+    const sortDir = searchParams.get('sortDir') === 'asc' ? '' : '-'
+    const preset = searchParams.get('preset') || 'all'
+
+    const range = resolveDateRange(
+      preset,
+      searchParams.get('from'),
+      searchParams.get('to'),
+    )
+
+    const baseConditions: Record<string, unknown>[] = []
+    if (range.from) baseConditions.push({ createdAt: { greater_than_equal: range.from.toISOString() } })
+    if (range.to) baseConditions.push({ createdAt: { less_than_equal: range.to.toISOString() } })
+
+    if (statusFilter === 'refunded') {
+      baseConditions.push({ status: { equals: 'refunded' } })
+    } else if (['paid', 'pending', 'failed'].includes(statusFilter)) {
+      baseConditions.push({ paymentStatus: { equals: statusFilter } })
+    }
+
+    if (methodFilter !== 'all') {
+      baseConditions.push({ paymentMethod: { equals: methodFilter } })
+    }
+
+    const queryConditions = [...baseConditions]
+    if (search) {
+      queryConditions.push({
+        or: [
+          { customerEmail: { contains: search } },
+          { 'shippingAddress.firstName': { contains: search } },
+          { 'shippingAddress.lastName': { contains: search } },
+          { 'bkash.trxID': { contains: search } },
+          { 'nagad.manualTrxId': { contains: search } },
+        ],
+      })
+    }
+
+    const where = queryConditions.length > 0 ? { and: queryConditions } : undefined
+
+    const ordersRes = await auth.payload.find({
+      collection: 'orders',
+      where: where as never,
+      page,
+      limit,
+      sort: `${sortDir}${sortBy}`,
+      depth: 1,
+      overrideAccess: true,
+    })
+
+    let docs = ordersRes.docs as unknown as AnalyticsOrderLike[]
+    let totalDocs = ordersRes.totalDocs
+    let totalPages = ordersRes.totalPages
+
+    // Fallback for partial/display Order ID (e.g. UTM-1A2B3C4D) or customer.name while preserving active filters
+    if (search && docs.length === 0) {
+      const baseWhere = baseConditions.length > 0 ? { and: baseConditions } : undefined
+      const fallbackRes = await auth.payload.find({
+        collection: 'orders',
+        where: baseWhere as never,
+        limit: 250,
+        sort: `${sortDir}${sortBy}`,
+        depth: 1,
+        overrideAccess: true,
+      })
+      const matched = (fallbackRes.docs as unknown as AnalyticsOrderLike[]).filter((o) => {
+        const rawId = String(o.id).toLowerCase()
+        const displayId = `utm-${rawId.slice(-8)}`
+        const idMatch =
+          rawId.includes(normalizedIdSearch) ||
+          displayId.includes(search)
+        const nameMatch = getOrderCustomerName(o).toLowerCase().includes(search)
+        const emailMatch = String(o.customerEmail || '').toLowerCase().includes(search)
+        const trxMatch = getOrderTrxId(o).toLowerCase().includes(search)
+        return idMatch || nameMatch || emailMatch || trxMatch
+      })
+      totalDocs = matched.length
+      totalPages = Math.max(1, Math.ceil(totalDocs / limit))
+      docs = matched.slice((page - 1) * limit, page * limit)
+    }
+
+    const rows = docs.map((order) => {
+      const courses = (Array.isArray(order.items) ? order.items : []).map((it) => {
+        const pid = extractCleanId(it.product)
+        const meta = productTitleMap.get(pid)
+        const objTitle =
+          typeof it.product === 'object' && it.product !== null ? it.product.title : undefined
+        return {
+          id: pid,
+          title: objTitle || meta?.title || 'Course',
+          quantity: Math.max(1, Number(it.quantity) || 1),
+        }
+      })
+
+      return {
+        id: String(order.id),
+        orderNumber: `UTM-${String(order.id).slice(-8).toUpperCase()}`,
+        customerName: getOrderCustomerName(order),
+        customerEmail: order.customerEmail || '',
+        courses,
+        amount: getOrderAmount(order),
+        currency: order.currency || 'BDT',
+        paymentMethod: order.paymentMethod || 'bkash',
+        paymentStatus: order.status === 'refunded' ? 'refunded' : order.paymentStatus || 'pending',
+        orderStatus: order.status || 'processing',
+        trxId: getOrderTrxId(order),
+        createdAt: order.createdAt || '',
+      }
+    })
 
     return NextResponse.json({
       success: true,
-      period,
-      year: currentYear,
-      month: currentMonth,
-      targetPerCourse,
-      summary: {
-        totalCourses,
-        totalSoldUnits,
-        totalTargetUnits,
-        totalRemainingTarget,
-        totalRevenue,
-        overallTargetPercent,
+      orders: rows,
+      pagination: {
+        page,
+        limit,
+        totalDocs,
+        totalPages,
       },
-      courses: courseBreakdown,
     })
-  } catch (err: any) {
-    console.error('Error fetching sales analytics:', err)
-    return NextResponse.json({ error: err.message || 'Server error' }, { status: 500 })
+  } catch (err: unknown) {
+    console.error('GET /api/admin/analytics/sales error:', err)
+    return NextResponse.json(
+      { error: getErrorMessage(err, 'Failed to load sales orders.') },
+      { status: 500 },
+    )
   }
 }
-

@@ -19,6 +19,7 @@ import { HeaderThemeToggle } from './HeaderThemeToggle'
 import { headerConfig, type HeaderConfig, type HeaderNavItem } from '@/config/header'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import { HeaderNotifications } from './HeaderNotifications'
+import { WhatsAppHelplineButton } from '@/components/ui/WhatsAppIcon'
 import { cn } from '@/lib/utils'
 
 export interface HeaderProps {
@@ -273,6 +274,11 @@ export function Header({
         <div className="flex items-center gap-2 sm:gap-2 shrink-0">
           {/* Custom Injected Actions */}
           {customActions}
+
+          {/* Desktop Icon-Only WhatsApp Helpline */}
+          <div className="hidden md:flex items-center">
+            <WhatsAppHelplineButton className="size-8" iconClassName="size-4" />
+          </div>
 
           {/* Notification Bell (Hidden on mobile top header per Requirement 15, shown on desktop) */}
           {shouldShowNotifications && (

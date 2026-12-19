@@ -30,9 +30,30 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { SafeCourseContent } from "@/components/basic/courses/SafeCourseContent"
 import { authClient } from "@/payload/auth/client"
-import { BENGALI_LOADING_STEPS, normalizeBdWhatsapp, parseAssistantReply } from "@/lib/ai/parseReplyTags"
+import {
+  BENGALI_LOADING_STEPS,
+  MOOD_VISUALS,
+  normalizeBdWhatsapp,
+  parseAssistantReply,
+  type DelowarMood,
+} from "@/lib/ai/parseReplyTags"
+import { AdminClassBuilderPanel } from "@/components/basic/dashboard/ai/AdminClassBuilderPanel"
+import { parseAdminClassBlocks, type AdminParsedClassItem } from "@/payload/lib/ai/parseAdminClassInput"
+
+interface RagSubjectOption {
+  key: string
+  label: string
+  chapters: Array<{ number: number; name: string; count: number }>
+}
 
 interface ChatMessage {
   id: string
@@ -41,6 +62,7 @@ interface ChatMessage {
   timestamp: string
   attachmentNames?: string[]
   modelTag?: string
+  mood?: DelowarMood | null
 }
 
 interface SavedSessionItem {
@@ -82,15 +104,22 @@ function formatBytes(bytes: number): string {
 export default function DashboardAIPage() {
   const { data: session } = authClient.useSession()
   const studentName = session?.user?.name || "শিক্ষার্থী"
+  const isAdminUser = (session?.user as { role?: string } | undefined)?.role === "admin"
+  const [adminClassBuilderOpen, setAdminClassBuilderOpen] = useState(false)
+  const [adminAutoClassItems, setAdminAutoClassItems] = useState<AdminParsedClassItem[] | undefined>(undefined)
 
   const makeWelcomeMessage = (): ChatMessage => ({
     id: `welcome-${Date.now()}`,
     role: "assistant",
-    content: `হ্যালো ${studentName}! আমি **Nexa AI**।\n\nযেকোনো প্রশ্ন লিখো অথবা ছবি, PDF বা ছোট ভিডিও আপলোড করো — প্রতিটি চ্যাটে টপিক অনুযায়ী ৫টি মেসেজে বিস্তারিত আলোচনা করতে পারবে।`,
+    mood: "happy",
+    content: `[[mood:happy]]\nআসসালামু আলাইকুম ${studentName}! আমি **দেলোয়ার স্যার (Nexa AI · Unique Teaching Method)**।\n\nউপর থেকে তোমার **বিষয় ও অধ্যায়** সিলেক্ট করো অথবা সরাসরি প্রশ্ন লেখো — মূল পাঠ্যবই ও বোর্ড প্রশ্নব্যাংক থেকে গল্পে গল্পে, চিত্রসহ একদম পানির মতো সহজ করে বুঝিয়ে দেব ইনশাআল্লাহ!`,
     timestamp: new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" }),
   })
 
   const [messages, setMessages] = useState<ChatMessage[]>([makeWelcomeMessage()])
+  const [ragCatalog, setRagCatalog] = useState<RagSubjectOption[]>([])
+  const [ragSubject, setRagSubject] = useState<string>("all")
+  const [ragChapter, setRagChapter] = useState<string>("all")
   const [sessions, setSessions] = useState<SavedSessionItem[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [userMessageCount, setUserMessageCount] = useState(0)
@@ -192,6 +221,14 @@ export default function DashboardAIPage() {
       .then((r) => r.json())
       .then((d) => {
         if (d?.contacts) setContacts(d.contacts)
+      })
+      .catch(() => {})
+    fetch("/api/ai/rag-catalog")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.subjects)) {
+          setRagCatalog(d.subjects)
+        }
       })
       .catch(() => {})
   }, [fetchSessionsAndQuota])
@@ -310,6 +347,28 @@ export default function DashboardAIPage() {
     const attachedNow = textOverride ? [] : files
     if ((!query && attachedNow.length === 0) || loading || (!unlimited && (isLocked || blockInfo.isBlocked))) return
 
+    // Admin Chat Intercept: if admin pastes YouTube/Slide class links directly in chat, auto-fill the form + preview
+    if (isAdminUser && attachedNow.length === 0 && /(youtube\.com|youtu\.be)/i.test(query)) {
+      const parsed = parseAdminClassBlocks(query)
+      if (parsed.length > 0) {
+        setAdminAutoClassItems(parsed)
+        setAdminClassBuilderOpen(true)
+        const nowTime = new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" })
+        setMessages((prev) => [
+          ...prev,
+          { id: `u-${Date.now()}`, role: "user", content: query, timestamp: nowTime },
+          {
+            id: `a-${Date.now() + 1}`,
+            role: "assistant",
+            content: `${parsed.length}টি ক্লাস ও YouTube লিংক যাচাই করে নিচের/উপরের অটো-ফর্ম পূরণ করা হয়েছে। ক্লাস প্রিভিউ দেখে সাবজেক্ট ও কোর্স নির্বাচন করে পাবলিশ করুন।`,
+            timestamp: nowTime,
+          },
+        ])
+        if (!textOverride) setInput("")
+        return
+      }
+    }
+
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
@@ -337,6 +396,8 @@ export default function DashboardAIPage() {
         formData.append("message", query)
         formData.append("model", mode)
         formData.append("persistSession", "true")
+        if (ragSubject !== "all") formData.append("ragSubject", ragSubject)
+        if (ragChapter !== "all") formData.append("ragChapter", ragChapter)
         if (activeSessionId) formData.append("sessionId", activeSessionId)
         formData.append("history", JSON.stringify(historyPayload))
         for (const f of attachedNow) {
@@ -354,6 +415,8 @@ export default function DashboardAIPage() {
             message: query,
             model: mode,
             persistSession: true,
+            ragSubject: ragSubject !== "all" ? ragSubject : undefined,
+            ragChapter: ragChapter !== "all" ? Number(ragChapter) : undefined,
             sessionId: activeSessionId || undefined,
             history: historyPayload,
           }),
@@ -421,6 +484,7 @@ export default function DashboardAIPage() {
           content: reply,
           timestamp: new Date().toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" }),
           modelTag,
+          mood: (data?.mood as DelowarMood | undefined) || null,
         },
       ])
     } catch {
@@ -609,8 +673,81 @@ export default function DashboardAIPage() {
               <Plus className="size-3.5" />
               <span className="hidden sm:inline">নতুন চ্যাট</span>
             </Button>
+            {isAdminUser && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setAdminClassBuilderOpen((v) => !v)}
+                className="h-8 px-2.5 text-xs gap-1 shrink-0 bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
+              >
+                <Plus className="size-3.5" />
+                <span>ক্লাস ও স্লাইড অ্যাড</span>
+              </Button>
+            )}
           </div>
         </div>
+
+        {isAdminUser && adminClassBuilderOpen && (
+          <AdminClassBuilderPanel
+            initialItems={adminAutoClassItems}
+            onClose={() => {
+              setAdminClassBuilderOpen(false)
+              setAdminAutoClassItems(undefined)
+            }}
+          />
+        )}
+
+        {/* Syllabus Subject & Chapter RAG Filter Bar */}
+        {ragCatalog.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-2.5 py-2 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-none sm:w-52">
+              <label htmlFor="rag-subject-select" className="text-xs font-semibold text-muted-foreground shrink-0">
+                বিষয়
+              </label>
+              <Select
+                value={ragSubject}
+                onValueChange={(val) => {
+                  if (!val) return
+                  setRagSubject(val)
+                  setRagChapter("all")
+                }}
+              >
+                <SelectTrigger id="rag-subject-select" className="h-9 text-xs bg-background">
+                  <SelectValue placeholder="সব SSC বিষয়" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">সব SSC বিষয় (All)</SelectItem>
+                  {ragCatalog.map((s) => (
+                    <SelectItem key={s.key} value={s.key}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {ragSubject !== "all" && (
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:w-64">
+                <label htmlFor="rag-chapter-select" className="text-xs font-semibold text-muted-foreground shrink-0">
+                  অধ্যায়
+                </label>
+                <Select value={ragChapter} onValueChange={(v) => v && setRagChapter(v)}>
+                  <SelectTrigger id="rag-chapter-select" className="h-9 text-xs bg-background">
+                    <SelectValue placeholder="সকল অধ্যায়" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">সকল অধ্যায়</SelectItem>
+                    {(ragCatalog.find((s) => s.key === ragSubject)?.chapters || []).map((ch) => (
+                      <SelectItem key={ch.number} value={String(ch.number)}>
+                        অধ্যায় {ch.number}: {ch.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Chat Messages Area */}
         <div
@@ -622,28 +759,54 @@ export default function DashboardAIPage() {
               <Loader2 className="size-6 animate-spin text-indigo-500" />
             </div>
           ) : (
-            messages.map((m) => (
+            messages.map((m) => {
+              const parsedAssistant = m.role === "assistant" ? parseAssistantReply(m.content) : null
+              const activeMood: DelowarMood =
+                (m.mood || parsedAssistant?.mood || "happy") as DelowarMood
+              const moodMeta = MOOD_VISUALS[activeMood] || MOOD_VISUALS.happy
+
+              return (
               <div
                 key={m.id}
                 className={`flex items-start gap-2 sm:gap-3 min-w-0 ${m.role === "user" ? "flex-row-reverse" : ""}`}
               >
                 <div
-                  className={`size-7 sm:size-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  className={`size-8 sm:size-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                     m.role === "user"
                       ? "bg-primary text-primary-foreground"
-                      : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
+                      : `bg-background border border-border/80 ring-2 ${moodMeta.ringClass} ${
+                          moodMeta.shake ? "motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out motion-safe:scale-105" : ""
+                        }`
                   }`}
+                  title={m.role === "assistant" ? `দেলোয়ার স্যার — ${moodMeta.labelBn}` : undefined}
                 >
-                  {m.role === "user" ? <User className="size-3.5 sm:size-4" /> : <Bot className="size-3.5 sm:size-4" />}
+                  {m.role === "user" ? (
+                    <User className="size-3.5 sm:size-4" />
+                  ) : (
+                    <span className="text-base sm:text-lg leading-none select-none" role="img" aria-label={moodMeta.labelBn}>
+                      {moodMeta.emoji}
+                    </span>
+                  )}
                 </div>
 
                 <div
-                  className={`min-w-0 max-w-[calc(100%-2.25rem)] sm:max-w-[82%] rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-sm break-words ${
+                  className={`min-w-0 max-w-[calc(100%-2.5rem)] sm:max-w-[82%] rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-sm break-words ${
                     m.role === "user"
                       ? "bg-primary text-primary-foreground rounded-tr-sm"
                       : "bg-muted/35 border border-border/60 text-foreground rounded-tl-sm"
                   }`}
                 >
+                  {m.role === "assistant" && (
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <span className="text-xs font-bold text-foreground">দেলোয়ার স্যার</span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${moodMeta.toneClass}`}
+                      >
+                        <span aria-hidden="true">{moodMeta.emoji}</span>
+                        <span>{moodMeta.labelBn}</span>
+                      </span>
+                    </div>
+                  )}
                   {m.attachmentNames && m.attachmentNames.length > 0 && (
                     <div className="flex flex-wrap gap-1 mb-1.5">
                       {m.attachmentNames.map((fname, i) => (
@@ -658,67 +821,82 @@ export default function DashboardAIPage() {
                     </div>
                   )}
 
-                  {m.role === "assistant" ? (
-                    (() => {
-                      const parsed = parseAssistantReply(m.content)
-                      return (
-                        <>
-                          <SafeCourseContent content={parsed.cleanText} className="text-foreground text-[13px] sm:text-sm" />
-                          {parsed.options.length > 0 && (
-                            <div className="mt-2.5 pt-2 border-t border-border/60 flex flex-wrap gap-1.5">
-                              {parsed.options.map((opt, optIdx) => (
-                                <button
-                                  key={optIdx}
-                                  type="button"
-                                  disabled={loading}
-                                  onClick={() => sendMessage(opt)}
-                                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition cursor-pointer text-left"
-                                >
-                                  {opt}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {parsed.missingReport && (
-                            <div className="mt-2.5 pt-2 border-t border-rose-500/25">
-                              <a
-                                href={`https://wa.me/${normalizeBdWhatsapp(contacts.missingMaterialWhatsapp, "8801892935949")}?text=${encodeURIComponent(
-                                  `আসসালামু আলাইকুম, "${parsed.missingReport.course}" কোর্সে "${parsed.missingReport.item}" মিসিং আছে (Nexa AI যাচাইকৃত)। অনুগ্রহ করে যুক্ত করে দিন।`
-                                )}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-2xs"
-                              >
-                                <MessageCircle className="size-3.5" />
-                                মিসিং ক্লাস/স্লাইড রিপোর্ট করুন (WhatsApp)
-                              </a>
-                            </div>
-                          )}
-                          {parsed.showWhatsappHelp && (
-                            <div className="mt-2.5 pt-2 border-t border-border/60 flex flex-wrap gap-2">
-                              <a
-                                href={`https://wa.me/${(contacts.technicalWhatsapp || contacts.whatsapp).replace(/[^0-9]/g, "")}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমার টেকনিক্যাল/কোর্স বিষয়ে সরাসরি সহায়তা প্রয়োজন।")}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-2xs"
-                              >
-                                <Wrench className="size-3.5" />
-                                টেকনিক্যাল WhatsApp
-                              </a>
-                              <a
-                                href={`https://wa.me/${(contacts.nonTechnicalWhatsapp || contacts.whatsapp).replace(/[^0-9]/g, "")}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমি কোর্স/রুটিন সম্পর্কে জানতে চাই।")}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-2xs"
-                              >
-                                <MessageCircle className="size-3.5" />
-                                সাধারণ WhatsApp
-                              </a>
-                            </div>
-                          )}
-                        </>
-                      )
-                    })()
+                  {m.role === "assistant" && parsedAssistant ? (
+                    <>
+                      <SafeCourseContent content={parsedAssistant.cleanText} className="text-foreground text-[13px] sm:text-sm" />
+                      {parsedAssistant.options.length > 0 && (
+                        <div className="mt-2.5 pt-2 border-t border-border/60 flex flex-wrap gap-1.5">
+                          {parsedAssistant.options.map((opt, optIdx) => (
+                            <button
+                              key={optIdx}
+                              type="button"
+                              disabled={loading}
+                              onClick={() => sendMessage(opt)}
+                              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition cursor-pointer text-left"
+                            >
+                              {opt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!m.id.startsWith("welcome-") && !isLocked && (
+                        <div className="mt-2.5 pt-2 border-t border-border/50 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => sendMessage("স্যার, এটা আরেকটু সহজ করে বুঝিয়ে দেন, বুঝিনি!")}
+                            className="text-[11px] font-medium px-2.5 py-1 rounded-md border border-border/80 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition cursor-pointer"
+                          >
+                            😅 বুঝিনি, আবার বুঝান
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => sendMessage("বুঝেছি স্যার! এখন এই টপিক থেকে একটা বোর্ড MCQ টেস্ট নেন।")}
+                            className="text-[11px] font-medium px-2.5 py-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition cursor-pointer"
+                          >
+                            ✅ বুঝেছি, MCQ টেস্ট নেন
+                          </button>
+                        </div>
+                      )}
+                      {parsedAssistant.missingReport && (
+                        <div className="mt-2.5 pt-2 border-t border-rose-500/25">
+                          <a
+                            href={`https://wa.me/${normalizeBdWhatsapp(contacts.missingMaterialWhatsapp, "8801892935949")}?text=${encodeURIComponent(
+                              `আসসালামু আলাইকুম, "${parsedAssistant.missingReport.course}" কোর্সে "${parsedAssistant.missingReport.item}" মিসিং আছে (Nexa AI যাচাইকৃত)। অনুগ্রহ করে যুক্ত করে দিন।`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-2xs"
+                          >
+                            <MessageCircle className="size-3.5" />
+                            মিসিং ক্লাস/স্লাইড রিপোর্ট করুন (WhatsApp)
+                          </a>
+                        </div>
+                      )}
+                      {parsedAssistant.showWhatsappHelp && (
+                        <div className="mt-2.5 pt-2 border-t border-border/60 flex flex-wrap gap-2">
+                          <a
+                            href={`https://wa.me/${(contacts.technicalWhatsapp || contacts.whatsapp).replace(/[^0-9]/g, "")}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমার টেকনিক্যাল/কোর্স বিষয়ে সরাসরি সহায়তা প্রয়োজন।")}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-2xs"
+                          >
+                            <Wrench className="size-3.5" />
+                            টেকনিক্যাল WhatsApp
+                          </a>
+                          <a
+                            href={`https://wa.me/${(contacts.nonTechnicalWhatsapp || contacts.whatsapp).replace(/[^0-9]/g, "")}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমি কোর্স/রুটিন সম্পর্কে জানতে চাই।")}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-2xs"
+                          >
+                            <MessageCircle className="size-3.5" />
+                            সাধারণ WhatsApp
+                          </a>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <p className="whitespace-pre-wrap leading-relaxed break-words text-[13px] sm:text-sm">{m.content}</p>
                   )}
@@ -739,7 +917,7 @@ export default function DashboardAIPage() {
                     {m.role === "assistant" && (
                       <button
                         type="button"
-                        onClick={() => handleCopy(m.id, m.content)}
+                        onClick={() => handleCopy(m.id, parsedAssistant?.cleanText || m.content)}
                         className="inline-flex items-center gap-1 hover:text-foreground transition-colors cursor-pointer shrink-0"
                         aria-label="Copy response"
                       >
@@ -750,7 +928,8 @@ export default function DashboardAIPage() {
                   </div>
                 </div>
               </div>
-            ))
+              )
+            })
           )}
 
           {loading && (
@@ -879,7 +1058,7 @@ export default function DashboardAIPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   sendMessage()
                 }

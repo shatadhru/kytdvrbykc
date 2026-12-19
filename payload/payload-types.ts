@@ -92,6 +92,15 @@ export interface Config {
     'hero-slides': HeroSlide;
     resources: Resource;
     faqs: Faq;
+    'analytics-events': AnalyticsEvent;
+    'analytics-daily': AnalyticsDaily;
+    'waitroom-requests': WaitroomRequest;
+    'smart-study-plans': SmartStudyPlan;
+    'ai-chat-sessions': AiChatSession;
+    'course-routines': CourseRoutine;
+    'exam-questions': ExamQuestion;
+    exams: Exam;
+    'exam-attempts': ExamAttempt;
     sessions: Session;
     accounts: Account;
     verifications: Verification;
@@ -139,6 +148,15 @@ export interface Config {
     'hero-slides': HeroSlidesSelect<false> | HeroSlidesSelect<true>;
     resources: ResourcesSelect<false> | ResourcesSelect<true>;
     faqs: FaqsSelect<false> | FaqsSelect<true>;
+    'analytics-events': AnalyticsEventsSelect<false> | AnalyticsEventsSelect<true>;
+    'analytics-daily': AnalyticsDailySelect<false> | AnalyticsDailySelect<true>;
+    'waitroom-requests': WaitroomRequestsSelect<false> | WaitroomRequestsSelect<true>;
+    'smart-study-plans': SmartStudyPlansSelect<false> | SmartStudyPlansSelect<true>;
+    'ai-chat-sessions': AiChatSessionsSelect<false> | AiChatSessionsSelect<true>;
+    'course-routines': CourseRoutinesSelect<false> | CourseRoutinesSelect<true>;
+    'exam-questions': ExamQuestionsSelect<false> | ExamQuestionsSelect<true>;
+    exams: ExamsSelect<false> | ExamsSelect<true>;
+    'exam-attempts': ExamAttemptsSelect<false> | ExamAttemptsSelect<true>;
     sessions: SessionsSelect<false> | SessionsSelect<true>;
     accounts: AccountsSelect<false> | AccountsSelect<true>;
     verifications: VerificationsSelect<false> | VerificationsSelect<true>;
@@ -163,17 +181,17 @@ export interface Config {
     'site-settings': SiteSetting;
     'ai-settings': AiSetting;
     'cookie-consent': CookieConsent;
-    'sales-analytics': SalesAnalytic;
     notifications: Notification;
     'api-reference': ApiReference;
+    'answer-scripts': AnswerScript;
   };
   globalsSelect: {
     'site-settings': SiteSettingsSelect<false> | SiteSettingsSelect<true>;
     'ai-settings': AiSettingsSelect<false> | AiSettingsSelect<true>;
     'cookie-consent': CookieConsentSelect<false> | CookieConsentSelect<true>;
-    'sales-analytics': SalesAnalyticsSelect<false> | SalesAnalyticsSelect<true>;
     notifications: NotificationsSelect<false> | NotificationsSelect<true>;
     'api-reference': ApiReferenceSelect<false> | ApiReferenceSelect<true>;
+    'answer-scripts': AnswerScriptsSelect<false> | AnswerScriptsSelect<true>;
   };
   locale: null;
   widgets: {
@@ -233,6 +251,11 @@ export interface User {
   sscBatch?: string | null;
   hscBatch?: string | null;
   role?: ('user' | 'admin' | 'teacher' | 'coordinator') | null;
+  isBanned?: boolean | null;
+  banReason?: string | null;
+  aiBanned?: boolean | null;
+  aiBlockedUntil?: string | null;
+  aiBlockReason?: string | null;
   orders?: {
     docs?: (string | Order)[];
     hasNextPage?: boolean;
@@ -342,6 +365,24 @@ export interface Product {
   id: string;
   title: string;
   /**
+   * Enable to feature this course on the homepage.
+   */
+  showOnHomepage?: boolean | null;
+  /**
+   * Lower numbers appear first on the homepage.
+   */
+  homepageOrder?: number | null;
+  /**
+   * Optional higher price shown crossed out next to the current price (e.g. 2000).
+   */
+  originalPriceInBDT?: number | null;
+  facebookGroupUrl?: string | null;
+  /**
+   * Enrolled students will also get access to these linked archive courses.
+   */
+  archiveCourses?: (string | Product)[] | null;
+  waitroomNotice?: string | null;
+  /**
    * Main thumbnail image for course cards and banners
    */
   thumbnail: string | Media;
@@ -368,6 +409,18 @@ export interface Product {
     };
     [k: string]: unknown;
   } | null;
+  /**
+   * Supports Markdown links [text](https://...), bold **text**, lists, and LaTeX ($...$ / $$...$$).
+   */
+  overviewContent?: string | null;
+  materialLinks?:
+    | {
+        label: string;
+        url: string;
+        requiresEnrollment?: boolean | null;
+        id?: string | null;
+      }[]
+    | null;
   gallery?:
     | {
         image: string | Media;
@@ -1635,6 +1688,266 @@ export interface Faq {
   createdAt: string;
 }
 /**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "analytics-events".
+ */
+export interface AnalyticsEvent {
+  id: string;
+  eventType: 'course_view' | 'add_to_cart';
+  course: string | Product;
+  visitorHash: string;
+  user?: (string | null) | User;
+  dateKey: string;
+  dedupeKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "analytics-daily".
+ */
+export interface AnalyticsDaily {
+  id: string;
+  dateKey: string;
+  year: number;
+  month: number;
+  day: number;
+  grossRevenue: number;
+  refundAmount: number;
+  netRevenue: number;
+  orderCount: number;
+  coursesSold: number;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "waitroom-requests".
+ */
+export interface WaitroomRequest {
+  id: string;
+  student: string | User;
+  course: string | Product;
+  requestType: 'facebook_group' | 'delivery_address';
+  facebookName?: string | null;
+  facebookProfileUrl?: string | null;
+  verificationCode?: string | null;
+  division?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+  unionOrArea?: string | null;
+  postOffice?: string | null;
+  houseRoad?: string | null;
+  landmark?: string | null;
+  fullAddress?: string | null;
+  phone?: string | null;
+  altPhone?: string | null;
+  status?: ('pending' | 'approved' | 'rejected') | null;
+  adminNote?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "smart-study-plans".
+ */
+export interface SmartStudyPlan {
+  id: string;
+  student: string | User;
+  examDate: string;
+  examLabel?: string | null;
+  dailyTargetLessons?: number | null;
+  prioritySubject?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ai-chat-sessions".
+ */
+export interface AiChatSession {
+  id: string;
+  student: string | User;
+  title: string;
+  utcDay: string;
+  userMessageCount?: number | null;
+  isLocked?: boolean | null;
+  messages?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Monthly & permanent course class routines with Bangla schedules and optional images.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-routines".
+ */
+export interface CourseRoutine {
+  id: string;
+  title: string;
+  routineType: 'monthly' | 'permanent';
+  monthLabel?: string | null;
+  courses: (string | Product)[];
+  isActive?: boolean | null;
+  notes?: string | null;
+  routineImage?: (string | null) | Media;
+  routineImageUrl?: string | null;
+  entries?:
+    | {
+        date?: string | null;
+        dayBangla: 'শনিবার' | 'রবিবার' | 'সোমবার' | 'মঙ্গলবার' | 'বুধবার' | 'বৃহস্পতিবার' | 'শুক্রবার';
+        timeSlot: string;
+        subjectName: string;
+        topic?: string | null;
+        teacherName?: string | null;
+        classType?: ('live' | 'recorded' | 'exam' | 'revision') | null;
+        id?: string | null;
+      }[]
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exam-questions".
+ */
+export interface ExamQuestion {
+  id: string;
+  type: 'mcq' | 'cq';
+  subject: 'chemistry' | 'physics' | 'math' | 'higher_math' | 'biology' | 'bgs' | 'ict' | 'bangla_sahitya';
+  chapterNumber: number;
+  chapterName?: string | null;
+  topic?: string | null;
+  boards?: ('DB' | 'RB' | 'CB' | 'JB' | 'CtgB' | 'BB' | 'SB' | 'DinB' | 'MB' | 'MadB')[] | null;
+  year?: number | null;
+  rawSourceTags?: string | null;
+  stimulus?: string | null;
+  questionText: string;
+  options?: {
+    a?: string | null;
+    b?: string | null;
+    c?: string | null;
+    d?: string | null;
+  };
+  correctOption?: ('a' | 'b' | 'c' | 'd') | null;
+  explanation?: string | null;
+  cqParts?:
+    | {
+        label: string;
+        marks: number;
+        text: string;
+        modelAnswer?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  images?:
+    | {
+        url: string;
+        caption?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  sourceKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exams".
+ */
+export interface Exam {
+  id: string;
+  title: string;
+  description?: string | null;
+  kind: 'daily' | 'chapter' | 'model' | 'custom';
+  subject?:
+    ('mixed' | 'chemistry' | 'physics' | 'math' | 'higher_math' | 'biology' | 'bgs' | 'ict' | 'bangla_sahitya') | null;
+  chapterNumber?: number | null;
+  questions: (string | ExamQuestion)[];
+  boardsFilterDefault?: ('DB' | 'RB' | 'CB' | 'JB' | 'CtgB' | 'BB' | 'SB' | 'DinB' | 'MB' | 'MadB')[] | null;
+  durationMinutes: number;
+  startAt?: string | null;
+  endAt?: string | null;
+  marksPerMcq?: number | null;
+  negativeMarking?: number | null;
+  passPercentage?: number | null;
+  lockMode: 'per-question' | 'on-submit';
+  allowTypedCq?: boolean | null;
+  allowAnswerSheetUpload?: boolean | null;
+  requiresEnrollment?: boolean | null;
+  showResult?: ('immediate' | 'after-end') | null;
+  status: 'draft' | 'published';
+  createdBy?: (string | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exam-attempts".
+ */
+export interface ExamAttempt {
+  id: string;
+  attemptKey: string;
+  exam: string | Exam;
+  student: string | User;
+  studentName: string;
+  studentEmail?: string | null;
+  startedAt: string;
+  deadlineAt: string;
+  submittedAt?: string | null;
+  status: 'in_progress' | 'submitted' | 'expired' | 'graded';
+  answers?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  answerSheets?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  mcqTotal?: number | null;
+  mcqCorrect?: number | null;
+  mcqWrong?: number | null;
+  mcqScore?: number | null;
+  cqTotalMarks?: number | null;
+  cqScore?: number | null;
+  totalScore?: number | null;
+  maxScore?: number | null;
+  percentage?: number | null;
+  passed?: boolean | null;
+  cqMarks?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  feedback?: string | null;
+  gradedBy?: (string | null) | User;
+  gradedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * Auto-generated from Better Auth schema (session)
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1790,6 +2103,42 @@ export interface PayloadLockedDocument {
         value: string | Faq;
       } | null)
     | ({
+        relationTo: 'analytics-events';
+        value: string | AnalyticsEvent;
+      } | null)
+    | ({
+        relationTo: 'analytics-daily';
+        value: string | AnalyticsDaily;
+      } | null)
+    | ({
+        relationTo: 'waitroom-requests';
+        value: string | WaitroomRequest;
+      } | null)
+    | ({
+        relationTo: 'smart-study-plans';
+        value: string | SmartStudyPlan;
+      } | null)
+    | ({
+        relationTo: 'ai-chat-sessions';
+        value: string | AiChatSession;
+      } | null)
+    | ({
+        relationTo: 'course-routines';
+        value: string | CourseRoutine;
+      } | null)
+    | ({
+        relationTo: 'exam-questions';
+        value: string | ExamQuestion;
+      } | null)
+    | ({
+        relationTo: 'exams';
+        value: string | Exam;
+      } | null)
+    | ({
+        relationTo: 'exam-attempts';
+        value: string | ExamAttempt;
+      } | null)
+    | ({
         relationTo: 'sessions';
         value: string | Session;
       } | null)
@@ -1888,6 +2237,11 @@ export interface UsersSelect<T extends boolean = true> {
   sscBatch?: T;
   hscBatch?: T;
   role?: T;
+  isBanned?: T;
+  banReason?: T;
+  aiBanned?: T;
+  aiBlockedUntil?: T;
+  aiBlockReason?: T;
   orders?: T;
   cart?: T;
   addresses?: T;
@@ -2277,6 +2631,224 @@ export interface FaqsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "analytics-events_select".
+ */
+export interface AnalyticsEventsSelect<T extends boolean = true> {
+  eventType?: T;
+  course?: T;
+  visitorHash?: T;
+  user?: T;
+  dateKey?: T;
+  dedupeKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "analytics-daily_select".
+ */
+export interface AnalyticsDailySelect<T extends boolean = true> {
+  dateKey?: T;
+  year?: T;
+  month?: T;
+  day?: T;
+  grossRevenue?: T;
+  refundAmount?: T;
+  netRevenue?: T;
+  orderCount?: T;
+  coursesSold?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "waitroom-requests_select".
+ */
+export interface WaitroomRequestsSelect<T extends boolean = true> {
+  student?: T;
+  course?: T;
+  requestType?: T;
+  facebookName?: T;
+  facebookProfileUrl?: T;
+  verificationCode?: T;
+  division?: T;
+  district?: T;
+  upazila?: T;
+  unionOrArea?: T;
+  postOffice?: T;
+  houseRoad?: T;
+  landmark?: T;
+  fullAddress?: T;
+  phone?: T;
+  altPhone?: T;
+  status?: T;
+  adminNote?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "smart-study-plans_select".
+ */
+export interface SmartStudyPlansSelect<T extends boolean = true> {
+  student?: T;
+  examDate?: T;
+  examLabel?: T;
+  dailyTargetLessons?: T;
+  prioritySubject?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ai-chat-sessions_select".
+ */
+export interface AiChatSessionsSelect<T extends boolean = true> {
+  student?: T;
+  title?: T;
+  utcDay?: T;
+  userMessageCount?: T;
+  isLocked?: T;
+  messages?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "course-routines_select".
+ */
+export interface CourseRoutinesSelect<T extends boolean = true> {
+  title?: T;
+  routineType?: T;
+  monthLabel?: T;
+  courses?: T;
+  isActive?: T;
+  notes?: T;
+  routineImage?: T;
+  routineImageUrl?: T;
+  entries?:
+    | T
+    | {
+        date?: T;
+        dayBangla?: T;
+        timeSlot?: T;
+        subjectName?: T;
+        topic?: T;
+        teacherName?: T;
+        classType?: T;
+        id?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exam-questions_select".
+ */
+export interface ExamQuestionsSelect<T extends boolean = true> {
+  type?: T;
+  subject?: T;
+  chapterNumber?: T;
+  chapterName?: T;
+  topic?: T;
+  boards?: T;
+  year?: T;
+  rawSourceTags?: T;
+  stimulus?: T;
+  questionText?: T;
+  options?:
+    | T
+    | {
+        a?: T;
+        b?: T;
+        c?: T;
+        d?: T;
+      };
+  correctOption?: T;
+  explanation?: T;
+  cqParts?:
+    | T
+    | {
+        label?: T;
+        marks?: T;
+        text?: T;
+        modelAnswer?: T;
+        id?: T;
+      };
+  images?:
+    | T
+    | {
+        url?: T;
+        caption?: T;
+        id?: T;
+      };
+  sourceKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exams_select".
+ */
+export interface ExamsSelect<T extends boolean = true> {
+  title?: T;
+  description?: T;
+  kind?: T;
+  subject?: T;
+  chapterNumber?: T;
+  questions?: T;
+  boardsFilterDefault?: T;
+  durationMinutes?: T;
+  startAt?: T;
+  endAt?: T;
+  marksPerMcq?: T;
+  negativeMarking?: T;
+  passPercentage?: T;
+  lockMode?: T;
+  allowTypedCq?: T;
+  allowAnswerSheetUpload?: T;
+  requiresEnrollment?: T;
+  showResult?: T;
+  status?: T;
+  createdBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "exam-attempts_select".
+ */
+export interface ExamAttemptsSelect<T extends boolean = true> {
+  attemptKey?: T;
+  exam?: T;
+  student?: T;
+  studentName?: T;
+  studentEmail?: T;
+  startedAt?: T;
+  deadlineAt?: T;
+  submittedAt?: T;
+  status?: T;
+  answers?: T;
+  answerSheets?: T;
+  mcqTotal?: T;
+  mcqCorrect?: T;
+  mcqWrong?: T;
+  mcqScore?: T;
+  cqTotalMarks?: T;
+  cqScore?: T;
+  totalScore?: T;
+  maxScore?: T;
+  percentage?: T;
+  passed?: T;
+  cqMarks?: T;
+  feedback?: T;
+  gradedBy?: T;
+  gradedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "sessions_select".
  */
 export interface SessionsSelect<T extends boolean = true> {
@@ -2384,10 +2956,25 @@ export interface VariantOptionsSelect<T extends boolean = true> {
  */
 export interface ProductsSelect<T extends boolean = true> {
   title?: T;
+  showOnHomepage?: T;
+  homepageOrder?: T;
+  originalPriceInBDT?: T;
+  facebookGroupUrl?: T;
+  archiveCourses?: T;
+  waitroomNotice?: T;
   thumbnail?: T;
   thumbnailUrl?: T;
   introductoryVideo?: T;
   description?: T;
+  overviewContent?: T;
+  materialLinks?:
+    | T
+    | {
+        label?: T;
+        url?: T;
+        requiresEnrollment?: T;
+        id?: T;
+      };
   gallery?:
     | T
     | {
@@ -2900,11 +3487,19 @@ export interface SiteSetting {
     subtitle?: string | null;
     youtubeUrl?: string | null;
   };
+  smartStudy?: {
+    enabled?: boolean | null;
+    defaultExamLabel?: string | null;
+    defaultExamDate?: string | null;
+    defaultDailyTarget?: number | null;
+    priorityOrder?: string | null;
+    studyTip?: string | null;
+  };
   updatedAt?: string | null;
   createdAt?: string | null;
 }
 /**
- * Manage Gemini API keys, Puchu AI persona, daily limits, and support links.
+ * Manage Gemini API keys, Nexa AI persona, daily limits, and support links.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "ai-settings".
@@ -2918,9 +3513,13 @@ export interface AiSetting {
   botName?: string | null;
   botSubtitle?: string | null;
   /**
-   * Control how Puchu AI behaves, greets students, and answers questions.
+   * Control how Nexa AI behaves, greets students, and answers questions.
    */
   systemPrompt?: string | null;
+  /**
+   * Custom instructions configurable from /dashboard/ai-admin.
+   */
+  customInstruction?: string | null;
   /**
    * Add 1 to 5 Google Gemini API keys. The system auto-rotates and fails over if quota is exceeded.
    */
@@ -2951,9 +3550,28 @@ export interface AiSetting {
    * Default: 20 questions per day for students enrolled in at least one course.
    */
   enrolledDailyLimit?: number | null;
+  dailyChatPagesLimit?: number | null;
+  maxMessagesPerChat?: number | null;
+  dailyImageUploadLimit?: number | null;
+  nudityBlockHours?: number | null;
   limitReachedMessage?: string | null;
   whatsappNumber?: string | null;
+  technicalWhatsapp?: string | null;
+  nonTechnicalWhatsapp?: string | null;
+  /**
+   * WhatsApp number shown by Nexa AI when a class lecture or slide is genuinely missing.
+   */
+  missingMaterialWhatsapp?: string | null;
   messengerLink?: string | null;
+  smsDigestEnabled?: boolean | null;
+  smsDigestPhone?: string | null;
+  smsDigestIntervalDays?: number | null;
+  smsDigestIncludeSales?: boolean | null;
+  smsDigestIncludeOrders?: boolean | null;
+  smsDigestIncludeUsers?: boolean | null;
+  smsDigestIncludeCourses?: boolean | null;
+  smsDigestCustomNote?: string | null;
+  smsDigestLastSentAt?: string | null;
   updatedAt?: string | null;
   createdAt?: string | null;
 }
@@ -3047,15 +3665,6 @@ export interface CookieConsent {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "sales-analytics".
- */
-export interface SalesAnalytic {
-  id: string;
-  updatedAt?: string | null;
-  createdAt?: string | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "notifications".
  */
 export interface Notification {
@@ -3068,6 +3677,15 @@ export interface Notification {
  * via the `definition` "api-reference".
  */
 export interface ApiReference {
+  id: string;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "answer-scripts".
+ */
+export interface AnswerScript {
   id: string;
   updatedAt?: string | null;
   createdAt?: string | null;
@@ -3213,6 +3831,16 @@ export interface SiteSettingsSelect<T extends boolean = true> {
         subtitle?: T;
         youtubeUrl?: T;
       };
+  smartStudy?:
+    | T
+    | {
+        enabled?: T;
+        defaultExamLabel?: T;
+        defaultExamDate?: T;
+        defaultDailyTarget?: T;
+        priorityOrder?: T;
+        studyTip?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;
@@ -3226,6 +3854,7 @@ export interface AiSettingsSelect<T extends boolean = true> {
   botName?: T;
   botSubtitle?: T;
   systemPrompt?: T;
+  customInstruction?: T;
   geminiKeys?:
     | T
     | {
@@ -3236,9 +3865,25 @@ export interface AiSettingsSelect<T extends boolean = true> {
   model?: T;
   unpaidDailyLimit?: T;
   enrolledDailyLimit?: T;
+  dailyChatPagesLimit?: T;
+  maxMessagesPerChat?: T;
+  dailyImageUploadLimit?: T;
+  nudityBlockHours?: T;
   limitReachedMessage?: T;
   whatsappNumber?: T;
+  technicalWhatsapp?: T;
+  nonTechnicalWhatsapp?: T;
+  missingMaterialWhatsapp?: T;
   messengerLink?: T;
+  smsDigestEnabled?: T;
+  smsDigestPhone?: T;
+  smsDigestIntervalDays?: T;
+  smsDigestIncludeSales?: T;
+  smsDigestIncludeOrders?: T;
+  smsDigestIncludeUsers?: T;
+  smsDigestIncludeCourses?: T;
+  smsDigestCustomNote?: T;
+  smsDigestLastSentAt?: T;
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;
@@ -3286,15 +3931,6 @@ export interface CookieConsentSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "sales-analytics_select".
- */
-export interface SalesAnalyticsSelect<T extends boolean = true> {
-  updatedAt?: T;
-  createdAt?: T;
-  globalType?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "notifications_select".
  */
 export interface NotificationsSelect<T extends boolean = true> {
@@ -3307,6 +3943,15 @@ export interface NotificationsSelect<T extends boolean = true> {
  * via the `definition` "api-reference_select".
  */
 export interface ApiReferenceSelect<T extends boolean = true> {
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "answer-scripts_select".
+ */
+export interface AnswerScriptsSelect<T extends boolean = true> {
   updatedAt?: T;
   createdAt?: T;
   globalType?: T;

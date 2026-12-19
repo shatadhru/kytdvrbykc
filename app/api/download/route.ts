@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { v2 as cloudinary } from 'cloudinary'
+import { getPayload } from 'payload'
+import config from '@payload-config'
+import { getMobileOrWebSession } from '@/payload/lib/mobileAuth'
+import { handleCorsPreflight, withMobileCors } from '@/payload/lib/mobileCors'
+import { extractCleanId } from '@/utils/extractId'
+import { checkUserEnrollment } from '@/utils/enrollment'
 
 export const dynamic = 'force-dynamic'
+
+export async function OPTIONS(req: NextRequest) {
+  return handleCorsPreflight(req)
+}
 
 function extractGoogleResource(url: string): { type: 'drive' | 'docs' | 'slides'; id: string } | null {
   const docsMatch = url.match(/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]+)/)
@@ -64,6 +74,8 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'res.cloudinary.com',
   'utmeducation.com',
   'www.utmeducation.com',
+  'delowarsir.io',
+  'www.delowarsir.io',
   'drive.google.com',
   'docs.google.com',
 ])
@@ -87,13 +99,27 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const rawUrl = searchParams.get('url')
     const customName = (searchParams.get('name') || 'download').trim()
+    const courseId = extractCleanId(searchParams.get('courseId') || '')
 
     if (!rawUrl) {
-      return NextResponse.json({ error: 'Missing file URL' }, { status: 400 })
+      return withMobileCors(req, NextResponse.json({ error: 'Missing file URL' }, { status: 400 }))
     }
 
     if (!isAllowedDownloadUrl(rawUrl)) {
-      return NextResponse.json({ error: 'Forbidden download source URL' }, { status: 403 })
+      return withMobileCors(req, NextResponse.json({ error: 'Forbidden download source URL' }, { status: 403 }))
+    }
+
+    if (courseId) {
+      const payload = await getPayload({ config })
+      const auth = await getMobileOrWebSession(payload, req)
+      if (!auth.user?.id) {
+        return withMobileCors(req, NextResponse.json({ error: 'Authentication required.' }, { status: 401 }))
+      }
+      const isEnrolled =
+        auth.user.role === 'admin' || (await checkUserEnrollment(payload, auth.user.id, courseId))
+      if (!isEnrolled) {
+        return withMobileCors(req, NextResponse.json({ error: 'Not enrolled in this course.' }, { status: 403 }))
+      }
     }
 
     // 1. Google Drive / Docs / Slides direct export
@@ -179,6 +205,7 @@ export async function GET(req: NextRequest) {
     }
 
     const contentType = response.headers.get('content-type') || 'application/octet-stream'
+    const contentLength = response.headers.get('content-length')
 
     // Determine filename extension if missing
     let finalFilename = customName
@@ -192,13 +219,17 @@ export async function GET(req: NextRequest) {
     const asciiName = sanitizeAsciiFilename(finalFilename)
     const encodedUtf8Name = encodeURIComponent(finalFilename)
 
-    return new NextResponse(response.body, {
-      headers: {
-        'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedUtf8Name}`,
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=3600',
-      },
-    })
+    return withMobileCors(
+      req,
+      new NextResponse(response.body, {
+        headers: {
+          'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedUtf8Name}`,
+          'Content-Type': contentType,
+          ...(contentLength ? { 'Content-Length': contentLength } : {}),
+          'Cache-Control': 'public, max-age=3600',
+        },
+      }),
+    )
   } catch (error) {
     console.error('Download proxy error:', error)
     const rawUrl = req.nextUrl.searchParams.get('url')

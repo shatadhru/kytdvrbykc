@@ -1,21 +1,35 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
-import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { requireMobileOrWebAuth } from "@/payload/lib/mobileAuth"
+import { withMobileCors } from "@/payload/lib/mobileCors"
+import { checkRateLimit, getClientIp } from "@/payload/lib/rateLimit"
+import cache from "@/payload/lib/cache"
 import { createBkashPayment } from "@/payload/lib/bkash/client"
 import { createEnrollmentsForOrder } from "@/utils/enrollment"
 
 export async function POST(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
+    const auth = await requireMobileOrWebAuth(payload, req)
+    if (!auth.ok) return auth.response
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "চেকআউট সম্পন্ন করতে প্রথমে আপনার একাউন্টে লগইন করুন।" },
-        { status: 401 }
+    const ip = getClientIp(req)
+    const [ipRl, userRl] = await Promise.all([
+      checkRateLimit(`rl:bkash_checkout:ip:${ip}`, 12, 300),
+      checkRateLimit(`rl:bkash_checkout:user:${auth.user.id}`, 8, 300),
+    ])
+    if (!ipRl.allowed || !userRl.allowed) {
+      return withMobileCors(
+        req,
+        NextResponse.json(
+          { error: "অতিরিক্ত পেমেন্ট চেষ্টা করা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।" },
+          { status: 429 }
+        )
       )
     }
+
+    const session = { user: auth.user }
 
     // Verify user email in database before allowing checkout
     const dbUser = await payload.findByID({
@@ -25,14 +39,18 @@ export async function POST(req: NextRequest) {
     })
 
     if (!dbUser || !dbUser.emailVerified) {
-      return NextResponse.json(
-        { error: "কোর্স কেনার পূর্বে আপনার ইমেইল ভেরিফাই করা আবশ্যক। অনুগ্রহ করে আপনার ইমেইল ভেরিফাই করুন।" },
-        { status: 403 }
+      return withMobileCors(
+        req,
+        NextResponse.json(
+          { error: "কোর্স কেনার পূর্বে আপনার ইমেইল ভেরিফাই করা আবশ্যক। অনুগ্রহ করে আপনার ইমেইল ভেরিফাই করুন।" },
+          { status: 403 }
+        )
       )
     }
 
     const body = await req.json()
-    const { items, customerInfo, shippingAddress, cartID, couponCode } = body
+    const { items, customerInfo, shippingAddress, cartID, couponCode, platform } = body
+    const isMobile = platform === "mobile"
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -217,11 +235,14 @@ export async function POST(req: NextRequest) {
         }).catch(() => {})
       }
 
-      return NextResponse.json({
+      return withMobileCors(req, NextResponse.json({
         success: true,
         freeEnrollment: true,
         orderID: freeOrder.id,
-      })
+        ...(isMobile
+          ? { redirectUrl: `delowarsir://payment/success?orderId=${freeOrder.id}&trxId=FREE` }
+          : {}),
+      }))
     }
 
     // 2. Create Pending Order in Payload CMS
@@ -286,12 +307,16 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    return NextResponse.json({
+    if (isMobile) {
+      await cache.set(`bkash:mobile:${bkashRes.paymentID}`, true, 7200).catch(() => {})
+    }
+
+    return withMobileCors(req, NextResponse.json({
       success: true,
       orderID: order.id,
       paymentID: bkashRes.paymentID,
       bkashURL: bkashRes.bkashURL,
-    })
+    }))
   } catch (err: any) {
     console.error("POST /api/checkout/bkash error:", err)
     return NextResponse.json(

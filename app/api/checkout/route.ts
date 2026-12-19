@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
-import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { requireMobileOrWebAuth } from "@/payload/lib/mobileAuth"
+import { withMobileCors } from "@/payload/lib/mobileCors"
 
 export async function POST(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required to create an order." },
-        { status: 401 }
-      )
-    }
+    const auth = await requireMobileOrWebAuth(payload, req)
+    if (!auth.ok) return auth.response
+    const session = { user: auth.user }
 
     const body = await req.json()
     const {
@@ -170,13 +166,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return withMobileCors(req, NextResponse.json({
       success: true,
       message: "Order placed successfully!",
       orderID: order.id,
       orderNumber: String(order.id).slice(-8).toUpperCase(),
       order,
-    })
+    }))
   } catch (error: any) {
     console.error("POST /api/checkout error:", error)
     return NextResponse.json(

@@ -62,6 +62,18 @@ export const customAdminViews: CustomAdminViewConfig[] = [
     group: "Custom Tools",
     exact: true,
   },
+
+  {
+    id: "answer-scripts",
+    title: "Answer Scripts (খাতা কাটা)",
+    path: "/answer-scripts",
+    componentPath: "./admin/views/AnswerScriptReviewView#AnswerScriptReviewView",
+    icon: "FileCheck2",
+    badge: "Grade",
+    description: "Review and grade student-uploaded CQ answer sheets and typed creative answers.",
+    group: "Exams",
+    exact: true,
+  },
 ]
 
 
@@ -118,6 +130,7 @@ export function generateThemeNavIcons(): Record<string, string> {
   // Ensure explicit overrides for any special Lucide icon names
   icons["notifications"] = "bell"
   icons["api-reference"] = "code-2"
+  icons["answer-scripts"] = "file-check-2"
 
   return icons
 }

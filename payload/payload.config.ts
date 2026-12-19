@@ -38,6 +38,9 @@ import { WaitroomRequests } from './collections/WaitroomRequests'
 import { SmartStudyPlans } from './collections/SmartStudyPlans'
 import { AiChatSessions } from './collections/AiChatSessions'
 import { CourseRoutines } from './collections/CourseRoutines'
+import { ExamQuestions } from './collections/exams/ExamQuestions'
+import { Exams } from './collections/exams/Exams'
+import { ExamAttempts } from './collections/exams/ExamAttempts'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -106,6 +109,9 @@ export default buildConfig({
     SmartStudyPlans,
     AiChatSessions,
     CourseRoutines,
+    ExamQuestions,
+    Exams,
+    ExamAttempts,
   ],
   globals: [SiteSettings, AISettings, CookieConsent, ...generateAdminGlobals()],
   editor: lexicalEditor(),

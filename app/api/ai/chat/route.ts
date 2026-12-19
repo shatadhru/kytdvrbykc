@@ -19,6 +19,18 @@ import {
   type AttachmentInput,
   type ChatMessageInput,
 } from '../../../../lib/llm'
+import {
+  DELOWAR_SIR_SYSTEM_PROMPT,
+  detectConfusionLevel,
+} from '@/lib/ai/delowarSirPrompt'
+import {
+  buildRagContextBlock,
+  embedRagQuery,
+  RAG_SUBJECT_LABELS,
+  retrieveQuestionBank,
+  retrieveTextbook,
+} from '@/lib/ai/rag'
+import { extractMoodTag } from '@/lib/ai/parseReplyTags'
 
 export const dynamic = 'force-dynamic'
 
@@ -92,6 +104,13 @@ export async function GET(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
     const session = await getServerSession(payload, req.headers)
+
+    if ((session?.user as { isBanned?: boolean } | undefined)?.isBanned) {
+      return NextResponse.json(
+        { success: false, error: 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।' },
+        { status: 403 }
+      )
+    }
 
     const aiSettings: any = await payload.findGlobal({
       slug: 'ai-settings',
@@ -193,6 +212,13 @@ export async function POST(req: NextRequest) {
     const payload = await getPayload({ config })
     const session = await getServerSession(payload, req.headers)
 
+    if ((session?.user as { isBanned?: boolean } | undefined)?.isBanned) {
+      return NextResponse.json(
+        { success: false, error: 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।' },
+        { status: 403 }
+      )
+    }
+
     const aiSettings: any = await payload.findGlobal({
       slug: 'ai-settings',
       depth: 1,
@@ -212,6 +238,8 @@ export async function POST(req: NextRequest) {
     let history: any[] = []
     let sessionIdInput = ''
     let persistSession = false
+    let ragSubject: string | null = null
+    let ragChapter: number | null = null
     let requestedModel: 'auto' | 'auto:fast' =
       process.env.LLM_MODEL?.trim() === 'auto:fast' ? 'auto:fast' : 'auto'
     const attachments: AttachmentInput[] = []
@@ -222,6 +250,10 @@ export async function POST(req: NextRequest) {
       userMessage = String(formData.get('message') || '').trim()
       sessionIdInput = String(formData.get('sessionId') || '').trim()
       persistSession = String(formData.get('persistSession') || '') === 'true' || Boolean(sessionIdInput)
+      const subjVal = String(formData.get('ragSubject') || '').trim()
+      if (subjVal && subjVal !== 'all') ragSubject = subjVal
+      const chapVal = String(formData.get('ragChapter') || '').trim()
+      if (chapVal && !Number.isNaN(Number(chapVal))) ragChapter = Number(chapVal)
       const rawHistory = formData.get('history')
       if (typeof rawHistory === 'string' && rawHistory.trim()) {
         try {
@@ -258,9 +290,23 @@ export async function POST(req: NextRequest) {
       sessionIdInput = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
       persistSession = Boolean(body.persistSession) || Boolean(sessionIdInput)
       history = Array.isArray(body.history) ? body.history : []
+      if (typeof body.ragSubject === 'string' && body.ragSubject.trim() && body.ragSubject !== 'all') {
+        ragSubject = body.ragSubject.trim()
+      }
+      if (body.ragChapter !== undefined && body.ragChapter !== null && body.ragChapter !== '' && !Number.isNaN(Number(body.ragChapter))) {
+        ragChapter = Number(body.ragChapter)
+      }
       if (body.model === 'auto' || body.model === 'auto:fast') {
         requestedModel = body.model
       }
+    }
+
+    // Enforce prompt length bound & payload safety
+    if (userMessage.length > 8000) {
+      return NextResponse.json(
+        { success: false, error: 'বার্তাটি অত্যন্ত দীর্ঘ। অনুগ্রহ করে সংক্ষিপ্ত করে লিখুন (সর্বোচ্চ ৮০০০ অক্ষর)।' },
+        { status: 413 }
+      )
     }
 
     if (!userMessage && attachments.length === 0) {
@@ -680,7 +726,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Compact, zero-promo, child-friendly system instruction + Admin Custom Instruction
+    // 3. Delowar Sir Persona + Supabase RAG Pre-Retrieval + Confusion Mood Escalation + LMS Context
     const customInst =
       typeof aiSettings?.customInstruction === 'string' && aiSettings.customInstruction.trim()
         ? `\n\nঅ্যাডমিন নির্দেশনা:\n${aiSettings.customInstruction.trim()}`
@@ -697,29 +743,76 @@ export async function POST(req: NextRequest) {
       ? `\n\nএনরোলকৃত কোর্সের ক্লাস ও লেকচার/স্লাইড স্ট্যাটাস (boolean):\n${enrolledMaterialsSummary}`
       : ''
 
+    // Detect repeated "বুঝিনি" confusion streak for playful-angry -> calm arc
+    const confusionState = detectConfusionLevel(history, userMessage)
+    const confusionBlock = confusionState.promptHint
+      ? `\n\n### শিক্ষার্থীর বর্তমান মুড ও নির্দেশনা:\n${confusionState.promptHint}`
+      : ''
+
+    // Server-side RAG pre-retrieval (works for BOTH Primary FreeLLM and Gemini Backup)
+    const isAdminOnlyLogistics = /^(রুটিন|routine|পেমেন্ট|payment|বিকাশ|নগদ|লগইন|পাসওয়ার্ড)/i.test(userMessage)
+    let ragContextSection = ''
+    if (!isAdminOnlyLogistics) {
+      const prevUserText =
+        confusionState.isConfusedNow
+          ? String(
+              history
+                .slice()
+                .reverse()
+                .find((h: any) => h?.role === 'user' && (h?.text || h?.content))?.text || '',
+            )
+          : ''
+      const ragSearchQuery = prevUserText ? `${prevUserText} ${userMessage}` : userMessage
+      const queryVec = await embedRagQuery(ragSearchQuery)
+      const [textbookChunks, qbankChunks] = await Promise.all([
+        retrieveTextbook(ragSearchQuery, {
+          subject: ragSubject,
+          chapter: ragChapter,
+          matchCount: 3,
+          embedding: queryVec,
+        }),
+        retrieveQuestionBank(ragSearchQuery, {
+          subject: ragSubject,
+          chapter: ragChapter,
+          matchCount: 3,
+          embedding: queryVec,
+        }),
+      ])
+      const { contextText } = buildRagContextBlock(textbookChunks, qbankChunks)
+      if (contextText) {
+        const scopeLabel = ragSubject
+          ? `নির্বাচিত বিষয়: ${RAG_SUBJECT_LABELS[ragSubject] || ragSubject}${ragChapter !== null ? ` | অধ্যায়: ${ragChapter}` : ''}`
+          : 'সব SSC বিষয়'
+        ragContextSection = `\n\n### সিলেবাস ও প্রশ্নব্যাংক RAG ডেটা (${scopeLabel}):\n${contextText}`
+      }
+    }
+
     const fullSystemInstruction =
-      `তুমি Nexa AI (${studentName}-এর শিক্ষা সহকারী)। ধরে নাও শিক্ষার্থী একদম নতুন, তাই যেকোনো বিষয় খুব সহজ, সরল ও ছোট কথায় বুঝিয়ে দেবে। কখনোই শিক্ষার্থীর ইমেইল, ফোন, ভিডিও লিংক, গুগল ড্রাইভ লিংক, বা ব্যক্তিগত তথ্য চাইবে না বা প্রকাশ করবে না।
-গুরুত্বপূর্ণ নিয়ম:
-1. রুটিন বা ক্লাস-লেকচার-স্লাইড স্ট্যাটাস জানতে চাইলে সুন্দর Markdown টেবিল (| কলাম ১ | কলাম ২ | ... |) ব্যবহার করে সম্পূর্ণ তথ্য দেখাও (যেমন: তারিখ/বার, সময়, বিষয়, টপিক অথবা ক্লাসের নাম, লেকচার ভিডিও (✅ আছে / ❌ মিসিং), স্লাইড (✅ আছে / ❌ মিসিং))।
-2. কেউ যদি অভিযোগ করে বা জানতে চায় কোনো ক্লাস, লেকচার বা স্লাইড মিসিং আছে কিনা:
-   - শুধুমাত্র শিক্ষার্থীর এনরোলকৃত কোর্সের boolean স্ট্যাটাস (lecture=true/false, slide=true/false, note=true/false) যাচাই করবে। কোনো ভিডিও URL বা Drive লিংক কখনোই দেখানো যাবে না (তোমার কাছে কোনো URL নেই)।
-   - যদি সত্যিই কোনো ক্লাস বা স্লাইড মিসিং (false) পাওয়া যায়, তাহলে Markdown টেবিলে তা পরিষ্কারভাবে দেখাও এবং উত্তরের একদম শেষে অবশ্যই এই ট্যাগটি যুক্ত করো: [MISSING_REPORT: {"course":"কোর্সের নাম","item":"মিসিং ক্লাস বা স্লাইডের নাম"}] — এতে শিক্ষার্থী সরাসরি সাপোর্ট হোয়াটসঅ্যাপে রিপোর্ট বাটন দেখতে পাবে।
-   - আর যদি সব ক্লাস ও স্লাইড true (যুক্ত করা) থাকে, তাহলে নিশ্চিত করে বলো যে সিস্টেমে সব যুক্ত আছে এবং ড্যাশবোর্ডের ক্লাসরুম থেকে দেখার পরামর্শ দাও।
-3. কেউ যদি এমন কোনো কোর্সের ক্লাস, লেকচার বা স্লাইড নিয়ে চ্যাট করতে চায় যেখানে সে এনরোল্ড নয় (বা লগইন করেনি), তাহলে বিনয়ের সাথে বলবে: "শুধুমাত্র এই কোর্সে এনরোল থাকা শিক্ষার্থীরাই এই কোর্সের ক্লাস ও তথ্য নিয়ে চ্যাট করতে পারবে।"
-4. কোনো টপিক বিশ্লেষণের জন্য শিক্ষার্থীর সামনে ২-৪টি পরবর্তী প্রশ্ন/অপশন দিতে চাইলে একদম শেষে [OPTIONS: ["অপশন ১", "অপশন ২", "অপশন ৩"]] আকারে দাও।
-5. যদি কোনো প্রশ্নের উত্তর জানা না থাকে, টেকনিক্যাল/পেমেন্ট/অ্যাকাউন্ট সমস্যা সমাধান করতে না পারো বা মানুষের সাহায্য দরকার হয়, তবে উত্তরের শেষে [WHATSAPP_HELP] ট্যাগ দাও।
+      `${DELOWAR_SIR_SYSTEM_PROMPT}${confusionBlock}${ragContextSection}
+
+### ৫. প্ল্যাটফর্ম ও LMS নিয়মাবলি (শিক্ষার্থী: ${studentName})
+কখনোই শিক্ষার্থীর ইমেইল, ফোন, ভিডিও লিংক, গুগল ড্রাইভ লিংক, বা ব্যক্তিগত তথ্য চাইবে না বা প্রকাশ করবে না।
+1. রুটিন বা ক্লাস-লেকচার-স্লাইড স্ট্যাটাস জানতে চাইলে সুন্দর Markdown টেবিল ব্যবহার করে সম্পূর্ণ তথ্য দেখাও (যেমন: তারিখ/বার, সময়, বিষয়, টপিক অথবা ক্লাসের নাম, লেকচার ভিডিও (✅ আছে / ❌ মিসিং), স্লাইড (✅ আছে / ❌ মিসিং))।
+2. কোনো ক্লাস, লেকচার বা স্লাইড মিসিং (false) পাওয়া গেলে Markdown টেবিলে দেখাও এবং উত্তরের শেষে অবশ্যই [MISSING_REPORT: {"course":"কোর্সের নাম","item":"মিসিং ক্লাস বা স্লাইডের নাম"}] ট্যাগ দাও।
+3. এনরোল না করা কোর্সের ক্লাস/স্লাইড জানতে চাইলে বিনয়ের সাথে বলো: "শুধুমাত্র এই কোর্সে এনরোল থাকা শিক্ষার্থীরাই এই কোর্সের ক্লাস ও তথ্য নিয়ে চ্যাট করতে পারবে।"
+4. শিক্ষার্থীর সামনে ২-৪টি পরবর্তী প্রশ্ন/অপশন দিতে চাইলে একদম শেষে [OPTIONS: ["অপশন ১", "অপশন ২", "অপশন ৩"]] আকারে দাও।
+5. টেকনিক্যাল/পেমেন্ট/অ্যাকাউন্ট সমস্যায় মানুষের সাহায্য দরকার হলে উত্তরের শেষে [WHATSAPP_HELP] ট্যাগ দাও।
 6. সাধারণ ইংরেজি অক্ষর বা শব্দে কখনো $...$ বসাবে না; কেবল সত্যিকারের গণিত বা বিজ্ঞানের সমীকরণে $...$ বা $$...$$ ব্যবহার করবে (সূত্রের ভেতর বাংলা নয়, টাকার চিহ্ন ৳)।${enrolledSection}${routineSection}${materialsSection}\n\nপ্ল্যাটফর্মের পাবলিক কোর্স তালিকা:\n${catalogSummary}${customInst}`
 
     const isPersonalizedQuery = Boolean(
       session?.user?.id ||
+        confusionState.isConfusedNow ||
         /(রুটিন|routine|ক্লাস|class|লেকচার|lecture|স্লাইড|slide|এনরোল|enrolled|আমার|my\b)/i.test(userMessage)
     )
 
-    // 3a. Exact-Question Response Cache (disabled for personalized/enrolled/routine queries to prevent any cross-user leak)
+    // 3a. Exact-Question Response Cache (scoped by subject, chapter, and confusion level)
     const normalizedQuestion = userMessage.trim().toLowerCase().replace(/\s+/g, ' ')
     const qCacheKey =
       !isPersonalizedQuery && attachments.length === 0 && normalizedQuestion.length >= 3
-        ? `ai:qcache:${crypto.createHash('sha256').update(`${normalizedQuestion}|${customInst}`).digest('hex')}`
+        ? `ai:qcache:v2:${crypto
+            .createHash('sha256')
+            .update(`${normalizedQuestion}|${ragSubject || 'all'}|${ragChapter ?? 'all'}|${confusionState.level}|${customInst}`)
+            .digest('hex')}`
         : null
 
     if (qCacheKey) {
@@ -891,6 +984,34 @@ export async function POST(req: NextRequest) {
 
     const toolDeclarations = [
       {
+        name: 'retrieve_textbook',
+        description:
+          'Retrieves exact NCTB Class 9-10 textbook definitions, formulas, diagrams, and concepts from Supabase pgvector for the given query, subject, and chapter.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'Topic, formula, or concept to search in NCTB textbooks' },
+            subject: { type: 'STRING', description: 'Optional subject key: physics, chemistry, math, higher_math, biology, bgs, ict, bangla_sahitya' },
+            chapter: { type: 'NUMBER', description: 'Optional chapter number' },
+          },
+          required: ['query'],
+        },
+      },
+      {
+        name: 'retrieve_question_bank',
+        description:
+          'Retrieves SSC board CQ, MCQ, and short questions with answers and board years from Supabase pgvector.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'Topic or board question query' },
+            subject: { type: 'STRING', description: 'Optional subject key: physics, chemistry, math, higher_math' },
+            chapter: { type: 'NUMBER', description: 'Optional chapter number' },
+          },
+          required: ['query'],
+        },
+      },
+      {
         name: 'get_course_classes_status',
         description:
           'Returns class names and boolean status (isLectureAdded, isSlideAdded, isNoteAdded) ONLY for courses the student is enrolled in. If not enrolled, returns enrolledOnlyNotice=true so AI must reply that only enrolled students can chat about that course.',
@@ -921,6 +1042,42 @@ export async function POST(req: NextRequest) {
     ]
 
     const executeSafeAiTool = async (name: string, args: Record<string, any> = {}) => {
+      if (name === 'retrieve_textbook') {
+        const q = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : userMessage
+        const subj = typeof args.subject === 'string' ? args.subject : ragSubject
+        const ch = args.chapter !== undefined ? Number(args.chapter) : ragChapter
+        const chunks = await retrieveTextbook(q, { subject: subj, chapter: ch, matchCount: 4 })
+        return {
+          count: chunks.length,
+          chunks: chunks.map((c) => ({
+            subject: c.subject,
+            chapter_number: c.chapter_number,
+            chapter_name: c.chapter_name,
+            topic: c.topic,
+            page: c.page_number,
+            content: c.content.slice(0, 1200),
+            images: c.images || [],
+          })),
+        }
+      }
+      if (name === 'retrieve_question_bank') {
+        const q = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : userMessage
+        const subj = typeof args.subject === 'string' ? args.subject : ragSubject
+        const ch = args.chapter !== undefined ? Number(args.chapter) : ragChapter
+        const chunks = await retrieveQuestionBank(q, { subject: subj, chapter: ch, matchCount: 4 })
+        return {
+          count: chunks.length,
+          chunks: chunks.map((c) => ({
+            subject: c.subject,
+            chapter_number: c.chapter_number,
+            chapter_name: c.chapter_name,
+            topic: c.topic,
+            page: c.page_number,
+            content: c.content.slice(0, 1200),
+            images: c.images || [],
+          })),
+        }
+      }
       if (name === 'get_course_classes_status') {
         return getAuthorizedCourseMaterialsStatus(payload, {
           userId: session?.user?.id ? String(session.user.id) : null,
@@ -1108,19 +1265,28 @@ export async function POST(req: NextRequest) {
       remaining = Math.max(0, dailyLimit - newCount)
     }
 
-    const sessionMeta = await persistChatTurn(generatedReply, usedProvider, usedModel)
+    const extractedMood = extractMoodTag(generatedReply).mood || confusionState.suggestedMood
+    const replyWithMood = /\[\[mood:/i.test(generatedReply)
+      ? generatedReply
+      : `[[mood:${extractedMood}]]\n${generatedReply}`
+
+    const sessionMeta = await persistChatTurn(replyWithMood, usedProvider, usedModel)
 
     return NextResponse.json({
       success: true,
-      reply: generatedReply,
+      reply: replyWithMood,
+      mood: extractedMood,
+      confusionLevel: confusionState.level,
       provider: usedProvider === 'primary' ? 'primary' : 'secondary',
       model: usedProvider === 'primary' ? 'primary' : 'secondary',
       isAdmin,
       unlimited: isAdmin,
       isPaidEnrolled,
       remaining,
+      quotaRemaining: remaining,
       tokensRemaining: remaining,
       dailyLimit: isAdmin ? null : dailyLimit,
+      sessionId: sessionMeta?.sessionId ?? (sessionIdInput || null),
       isEnrolled,
       contacts: {
         whatsapp,

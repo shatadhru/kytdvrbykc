@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { getServerSession } from '@delmaredigital/payload-better-auth'
+import { getMobileOrWebSession } from '@/payload/lib/mobileAuth'
+import { withMobileCors } from '@/payload/lib/mobileCors'
 import { encryptVideoUrl } from '@/utils/videoHash'
 import { extractCleanId } from '@/utils/extractId'
 import { checkUserEnrollment } from '@/utils/enrollment'
@@ -41,29 +42,29 @@ export async function GET(
     let userId: string | undefined
 
     if (!isFree) {
-      const session = await getServerSession(payload, req.headers)
-      if (!session?.user?.id) {
-        return NextResponse.json(
-          { success: false, error: 'Login required to access this lesson.' },
-          { status: 401 },
+      const auth = await getMobileOrWebSession(payload, req)
+      if (!auth.user?.id) {
+        return withMobileCors(
+          req,
+          NextResponse.json(
+            { success: false, error: auth.errorMessage || 'Login required to access this lesson.' },
+            { status: auth.errorStatus || 401 },
+          ),
         )
       }
-      if ((session.user as { isBanned?: boolean }).isBanned) {
-        return NextResponse.json(
-          { success: false, error: 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।' },
-          { status: 403 },
-        )
-      }
-      userId = session.user.id
+      userId = auth.user.id
 
       // Check enrollment in enrollments collection (with fallback to paid orders)
       const courseId = extractCleanId(course.id)
-      isEnrolled = await checkUserEnrollment(payload, userId, courseId)
+      isEnrolled = auth.user.role === 'admin' || (await checkUserEnrollment(payload, userId, courseId))
 
       if (!isEnrolled) {
-        return NextResponse.json(
-          { success: false, error: 'You are not enrolled in this course.' },
-          { status: 403 },
+        return withMobileCors(
+          req,
+          NextResponse.json(
+            { success: false, error: 'You are not enrolled in this course.' },
+            { status: 403 },
+          ),
         )
       }
     }
@@ -84,12 +85,15 @@ export async function GET(
       expiresInMs: 4 * 60 * 60 * 1000,
     })
 
-    return NextResponse.json({
-      success: true,
-      token,
-      lessonId,
-      isFreePreview: isFree,
-    })
+    return withMobileCors(
+      req,
+      NextResponse.json({
+        success: true,
+        token,
+        lessonId,
+        isFreePreview: isFree,
+      }),
+    )
   } catch (error: any) {
     console.error('GET /api/courses/[slug]/lessons/[lessonId]/access error:', error)
     return NextResponse.json(

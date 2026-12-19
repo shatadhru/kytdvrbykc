@@ -1,4 +1,5 @@
 import type { BetterAuthOptions } from 'better-auth'
+import { bearer } from 'better-auth/plugins'
 import {
   sendResetPasswordEmail,
   sendPasswordChangedEmail,
@@ -56,6 +57,7 @@ export const betterAuthOptions: Partial<BetterAuthOptions> = {
     },
   },
 
+  plugins: [bearer()],
   account: {
     accountLinking: {
       enabled: true,

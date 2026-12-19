@@ -1,20 +1,33 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
-import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { requireMobileOrWebAuth } from "@/payload/lib/mobileAuth"
+import { withMobileCors } from "@/payload/lib/mobileCors"
+import { checkRateLimit, getClientIp } from "@/payload/lib/rateLimit"
 import { verifyCaptchaToken } from "@/lib/captcha"
 
 export async function POST(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
+    const auth = await requireMobileOrWebAuth(payload, req)
+    if (!auth.ok) return auth.response
 
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "চেকআউট সম্পন্ন করতে প্রথমে আপনার একাউন্টে লগইন করুন।" },
-        { status: 401 }
+    const ip = getClientIp(req)
+    const [ipRl, userRl] = await Promise.all([
+      checkRateLimit(`rl:nagad_checkout:ip:${ip}`, 8, 600),
+      checkRateLimit(`rl:nagad_checkout:user:${auth.user.id}`, 5, 600),
+    ])
+    if (!ipRl.allowed || !userRl.allowed) {
+      return withMobileCors(
+        req,
+        NextResponse.json(
+          { error: "অতিরিক্ত পেমেন্ট চেষ্টা করা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।" },
+          { status: 429 }
+        )
       )
     }
+
+    const session = { user: auth.user }
 
     // Verify user email in database before allowing checkout
     const dbUser = await payload.findByID({
@@ -31,13 +44,42 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const { items, manualTrxId, senderNumber, customerInfo, shippingAddress, cartID, couponCode, captchaToken, captchaAnswer } = body
+    const { items, manualTrxId, senderNumber, customerInfo, shippingAddress, cartID, couponCode, captchaToken, captchaAnswer, platform } = body
 
-    if (!verifyCaptchaToken(captchaToken, captchaAnswer)) {
-      return NextResponse.json(
-        { error: "ক্যাপচা উত্তর সঠিক নয় অথবা মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।" },
-        { status: 400 }
+    if (platform !== "mobile" && !verifyCaptchaToken(captchaToken, captchaAnswer)) {
+      return withMobileCors(
+        req,
+        NextResponse.json(
+          { error: "ক্যাপচা উত্তর সঠিক নয় অথবা মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।" },
+          { status: 400 }
+        )
       )
+    }
+
+    // Block duplicate / replayed TrxIDs
+    if (manualTrxId && typeof manualTrxId === "string") {
+      const cleanTrx = manualTrxId.trim().toUpperCase()
+      const existingTrx = await payload.find({
+        collection: "orders",
+        where: {
+          or: [
+            { "nagad.manualTrxId": { equals: cleanTrx } },
+            { "bkash.trxID": { equals: cleanTrx } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (existingTrx.docs.length > 0) {
+        return withMobileCors(
+          req,
+          NextResponse.json(
+            { error: "এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে।" },
+            { status: 409 }
+          )
+        )
+      }
     }
 
     // 1. Validation
@@ -253,11 +295,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return withMobileCors(req, NextResponse.json({
       success: true,
       message: "আপনার নগদ পেমেন্ট রিকোয়েস্ট সফলভাবে জমা হয়েছে। অ্যাডমিন যাচাইয়ের পর কোর্সটি সক্রিয় করা হবে।",
       orderID: order.id,
-    })
+    }))
   } catch (err: any) {
     console.error("POST /api/checkout/nagad error:", err)
     return NextResponse.json(

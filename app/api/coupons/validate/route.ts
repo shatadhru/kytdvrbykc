@@ -2,10 +2,20 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { extractCleanId } from '@/utils/extractId'
+import { checkRateLimit, getClientIp } from '@/payload/lib/rateLimit'
 
 // shortcut: basic coupon validation against Payload CMS coupons collection
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req)
+    const rl = await checkRateLimit(`rl:coupon:${ip}`, 20, 60)
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { valid: false, error: 'অতিরিক্ত কুপন যাচাইয়ের চেষ্টা। অনুগ্রহ করে ১ মিনিট পর চেষ্টা করুন।' },
+        { status: 429 }
+      )
+    }
+
     const payload = await getPayload({ config })
     const body = await req.json()
     const rawCode = typeof body.code === 'string' ? body.code.trim().toUpperCase() : ''

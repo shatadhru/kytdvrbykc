@@ -37,6 +37,7 @@ import { ColorPickerField as ColorPickerField_fc211943d8e5176c28d7a2c0ba811806 }
 import { CookieLivePreview as CookieLivePreview_db2ed534e8338df45e147f0547ecbd2f } from '../../../payload/admin/components/CookieLivePreview'
 import { NotificationBroadcastView as NotificationBroadcastView_7945e368d16ef9b83be2507961167f3a } from '../../../payload/admin/views/NotificationBroadcastView'
 import { ApiReferenceView as ApiReferenceView_6105eb571f706495dc4f37fffd3eadf3 } from '../../../payload/admin/views/ApiReferenceView'
+import { AnswerScriptReviewView as AnswerScriptReviewView_c47742cadbd6ef35549ffc5a01a9d528 } from '../../../payload/admin/views/AnswerScriptReviewView'
 import { Nav as Nav_f436cf2a4719114d9e44505773a04007 } from 'payload-theme/client'
 import { LogoutButton as LogoutButton_aa8e4427b70b37c7820895ace344eb78 } from '@delmaredigital/payload-better-auth/components'
 import { AdminIcon as AdminIcon_1f0c171ee6d846234d57ba5f49c87614 } from '../../../payload/admin/components/AdminIcon'
@@ -92,6 +93,7 @@ export const importMap = {
   "./admin/components/CookieLivePreview#CookieLivePreview": CookieLivePreview_db2ed534e8338df45e147f0547ecbd2f,
   "./admin/views/NotificationBroadcastView#NotificationBroadcastView": NotificationBroadcastView_7945e368d16ef9b83be2507961167f3a,
   "./admin/views/ApiReferenceView#ApiReferenceView": ApiReferenceView_6105eb571f706495dc4f37fffd3eadf3,
+  "./admin/views/AnswerScriptReviewView#AnswerScriptReviewView": AnswerScriptReviewView_c47742cadbd6ef35549ffc5a01a9d528,
   "payload-theme/client#Nav": Nav_f436cf2a4719114d9e44505773a04007,
   "@delmaredigital/payload-better-auth/components#LogoutButton": LogoutButton_aa8e4427b70b37c7820895ace344eb78,
   "./admin/components/AdminIcon#AdminIcon": AdminIcon_1f0c171ee6d846234d57ba5f49c87614,

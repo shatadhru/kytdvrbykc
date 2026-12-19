@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
+import cache from "@/payload/lib/cache"
 import { executeBkashPayment } from "@/payload/lib/bkash/client"
 import { createEnrollmentsForOrder } from "@/utils/enrollment"
 import { sendOrderPurchaseNotifications } from "@/payload/lib/sms/portaSms"
@@ -33,6 +34,16 @@ async function handleBkashCallback(req: NextRequest) {
     return NextResponse.redirect(`${safeOrigin}/checkout/failed?reason=missing_payment_id`)
   }
 
+  const isMobile = Boolean(await cache.get(`bkash:mobile:${paymentID}`).catch(() => false))
+  const failRedirect = (reason: string, orderId?: string | number) =>
+    isMobile
+      ? `delowarsir://payment/failed?reason=${encodeURIComponent(reason)}${orderId ? `&orderId=${orderId}` : ""}`
+      : `${safeOrigin}/checkout/failed?reason=${encodeURIComponent(reason)}${orderId ? `&orderId=${orderId}` : ""}`
+  const successRedirect = (orderId: string | number, trxId: string) =>
+    isMobile
+      ? `delowarsir://payment/success?orderId=${orderId}&trxId=${encodeURIComponent(trxId)}`
+      : `${safeOrigin}/checkout/success?orderId=${orderId}&method=bkash`
+
   try {
     const payload = await getPayload({ config })
 
@@ -49,7 +60,7 @@ async function handleBkashCallback(req: NextRequest) {
 
     if (!orderRes.docs || orderRes.docs.length === 0) {
       console.error(`[bKash Callback] Order not found for paymentID: ${paymentID}`)
-      return NextResponse.redirect(`${safeOrigin}/checkout/failed?reason=order_not_found`)
+      return NextResponse.redirect(failRedirect("order_not_found"))
     }
 
     const order = orderRes.docs[0]
@@ -63,16 +74,14 @@ async function handleBkashCallback(req: NextRequest) {
           paymentStatus: "failed",
         },
       })
-      return NextResponse.redirect(
-        `${safeOrigin}/checkout/failed?reason=payment_${status || "cancelled"}&orderId=${order.id}&status=${status}`
-      )
+      return NextResponse.redirect(failRedirect(`payment_${status || "cancelled"}`, order.id))
     }
 
     // 2. Idempotency & Replay Attack Defense
     // If order was already confirmed and marked paid, redirect directly without re-executing
     if (order.paymentStatus === "paid") {
       return NextResponse.redirect(
-        `${safeOrigin}/checkout/success?orderId=${order.id}&method=bkash`
+        successRedirect(order.id, String((order as any).bkash?.trxID || ""))
       )
     }
 
@@ -96,9 +105,7 @@ async function handleBkashCallback(req: NextRequest) {
       })
 
       const reason = executeRes.statusMessage || "verification_failed"
-      return NextResponse.redirect(
-        `${safeOrigin}/checkout/failed?reason=${encodeURIComponent(reason)}&orderId=${order.id}`
-      )
+      return NextResponse.redirect(failRedirect(reason, order.id))
     }
 
     // 4. Strict Amount Verification
@@ -118,13 +125,34 @@ async function handleBkashCallback(req: NextRequest) {
           paymentStatus: "failed",
         },
       })
-      return NextResponse.redirect(
-        `${safeOrigin}/checkout/failed?reason=amount_mismatch&orderId=${order.id}`
-      )
+      return NextResponse.redirect(failRedirect("amount_mismatch", order.id))
     }
 
     // 5. Update Order to Paid & Completed Atomically
     const trxID = executeRes.trxID || executeRes.payment?.trxID || ""
+    if (trxID) {
+      const dupTrx = await payload.find({
+        collection: "orders",
+        where: {
+          and: [
+            { "bkash.trxID": { equals: trxID } },
+            { id: { not_equals: order.id } },
+            { paymentStatus: { equals: "paid" } },
+          ],
+        },
+        limit: 1,
+        depth: 0,
+        overrideAccess: true,
+      })
+      if (dupTrx.docs.length > 0) {
+        await payload.update({
+          collection: "orders",
+          id: order.id,
+          data: { paymentStatus: "failed" },
+        })
+        return NextResponse.redirect(failRedirect("duplicate_trx_id", order.id))
+      }
+    }
     const updatedOrder = await payload.update({
       collection: "orders",
       id: order.id,
@@ -179,15 +207,11 @@ async function handleBkashCallback(req: NextRequest) {
       }
     }
 
-    return NextResponse.redirect(
-      `${safeOrigin}/checkout/success?orderId=${order.id}&method=bkash`
-    )
+    return NextResponse.redirect(successRedirect(order.id, trxID))
   } catch (error: any) {
     const errorDetails = error?.cause?.message || error?.message || "Internal error"
     console.error("[bKash Callback] Error processing execution:", error, error?.cause)
-    return NextResponse.redirect(
-      `${safeOrigin}/checkout/failed?reason=server_error&details=${encodeURIComponent(errorDetails)}`
-    )
+    return NextResponse.redirect(failRedirect("server_error"))
   }
 }
 

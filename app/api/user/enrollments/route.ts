@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
-import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { getMobileOrWebSession } from "@/payload/lib/mobileAuth"
 import { extractCloudinarySecureUrl } from "@/utils/cloudinary"
 import { createEnrollmentsForOrder } from "@/utils/enrollment"
 
@@ -10,13 +10,13 @@ export const dynamic = "force-dynamic"
 export async function GET(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
+    const auth = await getMobileOrWebSession(payload, req)
 
-    if (!session?.user?.id) {
+    if (!auth.user?.id) {
       return NextResponse.json({ success: true, enrollments: [] }, { status: 200 })
     }
 
-    const userId = session.user.id
+    const userId = auth.user.id
 
     // 1. Fetch active enrollments
     const enrollmentsRes = await payload.find({

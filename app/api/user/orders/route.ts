@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPayload } from "payload"
 import config from "@payload-config"
-import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { requireMobileOrWebAuth } from "@/payload/lib/mobileAuth"
+import { withMobileCors } from "@/payload/lib/mobileCors"
 
 export async function GET(req: NextRequest) {
   try {
     const payload = await getPayload({ config })
-    const session = await getServerSession(payload, req.headers)
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "অর্ডার তালিকা দেখতে প্রথমে লগইন করুন।" },
-        { status: 401 }
-      )
-    }
+    const auth = await requireMobileOrWebAuth(payload, req)
+    if (!auth.ok) return auth.response
+    const session = { user: auth.user }
 
     const userConditions: any[] = [{ customer: { equals: session.user.id } }]
     if (session.user.email) {
@@ -33,10 +29,10 @@ export async function GET(req: NextRequest) {
       overrideAccess: true, // Allow user to fetch their own orders securely filtered
     })
 
-    return NextResponse.json({
+    return withMobileCors(req, NextResponse.json({
       success: true,
       orders: ordersRes.docs,
-    })
+    }))
   } catch (err: any) {
     console.error("GET /api/user/orders error:", err)
     return NextResponse.json(

@@ -748,7 +748,7 @@ export function AdminRoutinesClient() {
                         </div>
 
                         <div className="sm:col-span-3 space-y-1">
-                          <Label className="text-[11px]">বিষয় *</Label>
+                          <Label className="text-[11px]">সাবজেক্ট টাইটেল *</Label>
                           <Input
                             value={entry.subjectName}
                             onChange={(e) => updateEntry(idx, { subjectName: e.target.value })}

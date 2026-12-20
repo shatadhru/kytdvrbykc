@@ -80,15 +80,30 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'docs.google.com',
 ])
 
+function getAllowedSupabaseHost(): string | null {
+  const raw = process.env.RAG_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+  try {
+    return raw ? new URL(raw).hostname.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
 function isAllowedDownloadUrl(raw: string): boolean {
   if (raw.startsWith('/api/media/') || raw.startsWith('/media/')) {
-    return !raw.startsWith('//')
+    return !raw.startsWith('//') && !raw.includes('..') && !raw.includes('\\')
   }
   try {
     const parsed = new URL(raw)
     if (parsed.protocol !== 'https:') return false
     const host = parsed.hostname.toLowerCase()
-    return ALLOWED_DOWNLOAD_HOSTS.has(host) || host.endsWith('.utmeducation.com')
+    const supaHost = getAllowedSupabaseHost()
+    return (
+      ALLOWED_DOWNLOAD_HOSTS.has(host) ||
+      host.endsWith('.utmeducation.com') ||
+      host.endsWith('.delowarsir.io') ||
+      (Boolean(supaHost) && host === supaHost)
+    )
   } catch {
     return false
   }
@@ -122,8 +137,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 1. Google Drive / Docs / Slides direct export
-    const googleRes = extractGoogleResource(rawUrl)
+    // 1. Google Drive / Docs / Slides direct export (strictly for Google hosts)
+    const isGoogleHost = /^https:\/\/(drive|docs)\.google\.com\//i.test(rawUrl)
+    const googleRes = isGoogleHost ? extractGoogleResource(rawUrl) : null
     if (googleRes) {
       if (googleRes.type === 'slides') {
         return NextResponse.redirect(`https://docs.google.com/presentation/d/${googleRes.id}/export/pdf`)
@@ -232,10 +248,6 @@ export async function GET(req: NextRequest) {
     )
   } catch (error) {
     console.error('Download proxy error:', error)
-    const rawUrl = req.nextUrl.searchParams.get('url')
-    if (rawUrl && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))) {
-      return NextResponse.redirect(rawUrl)
-    }
-    return NextResponse.json({ error: 'Failed to download file.' }, { status: 500 })
+    return withMobileCors(req, NextResponse.json({ error: 'Failed to download file.' }, { status: 500 }))
   }
 }

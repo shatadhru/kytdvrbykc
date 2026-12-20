@@ -39,6 +39,63 @@ export const RAG_SUBJECT_LABELS: Record<string, string> = {
   bangla_sahitya: 'বাংলা সাহিত্য (Bangla Sahitya)',
 }
 
+const FALLBACK_CHAPTERS: Record<string, Array<{ number: number; name: string }>> = {
+  physics: [
+    { number: 1, name: 'ভৌত রাশি এবং পরিমাপ' },
+    { number: 2, name: 'গতি' },
+    { number: 3, name: 'বল' },
+    { number: 4, name: 'কাজ, ক্ষমতা ও শক্তি' },
+    { number: 5, name: 'পদার্থের অবস্থা ও চাপ' },
+    { number: 6, name: 'বস্তুর ওপর তাপের প্রভাব' },
+    { number: 7, name: 'তরঙ্গ ও শব্দ' },
+    { number: 8, name: 'আলোর প্রতিফলন' },
+    { number: 9, name: 'আলোর প্রতিসরণ' },
+    { number: 10, name: 'স্থির বিদ্যুৎ' },
+    { number: 11, name: 'চল বিদ্যুৎ' },
+    { number: 12, name: 'বিদ্যুতের চৌম্বক ক্রিয়া' },
+    { number: 13, name: 'আধুনিক পদার্থবিজ্ঞান ও ইলেকট্রনিক্স' },
+    { number: 14, name: 'জীবন বাঁচাতে পদার্থবিজ্ঞান' },
+  ],
+  chemistry: [
+    { number: 1, name: 'রসায়নের ধারণা' },
+    { number: 2, name: 'পদার্থের অবস্থা' },
+    { number: 3, name: 'পদার্থের গঠন' },
+    { number: 4, name: 'পর্যায় সারণি' },
+    { number: 5, name: 'রাসায়নিক বন্ধন' },
+    { number: 6, name: 'মোলের ধারণা ও রাসায়নিক গণনা' },
+    { number: 7, name: 'রাসায়নিক বিক্রিয়া' },
+    { number: 8, name: 'রসায়ন ও শক্তি' },
+    { number: 9, name: 'এসিড-ক্ষারক সমতা' },
+    { number: 10, name: 'খনিজ সম্পদ: ধাতু-অধাতু' },
+    { number: 11, name: 'খনিজ সম্পদ: জীবাশ্ম' },
+    { number: 12, name: 'আমাদের জীবনে রসায়ন' },
+  ],
+  math: Array.from({ length: 17 }, (_, i) => ({ number: i + 1, name: `অধ্যায় ${i + 1}` })),
+  higher_math: Array.from({ length: 14 }, (_, i) => ({ number: i + 1, name: `অধ্যায় ${i + 1}` })),
+  biology: Array.from({ length: 14 }, (_, i) => ({ number: i + 1, name: `অধ্যায় ${i + 1}` })),
+  bgs: Array.from({ length: 16 }, (_, i) => ({ number: i + 1, name: `অধ্যায় ${i + 1}` })),
+  ict: [
+    { number: 1, name: 'তথ্য ও যোগাযোগ প্রযুক্তি এবং আমাদের বাংলাদেশ' },
+    { number: 2, name: 'কম্পিউটার ও কম্পিউটার ব্যবহারকারীর নিরাপত্তা' },
+    { number: 3, name: 'আমার শিক্ষায় ইন্টারনেট' },
+    { number: 4, name: 'আমার লেখালেখি ও হিসাব' },
+    { number: 5, name: 'মাল্টিমিডিয়া ও গ্রাফিক্স' },
+    { number: 6, name: 'ডেটাবেজ ও এর ব্যবহার' },
+  ],
+  bangla_sahitya: Array.from({ length: 15 }, (_, i) => ({ number: i + 1, name: `অধ্যায় ${i + 1}` })),
+}
+
+function buildFallbackCatalog(): RagSubjectCatalog[] {
+  return Object.entries(RAG_SUBJECT_LABELS).map(([key, label]) => ({
+    key,
+    label,
+    chapters: (FALLBACK_CHAPTERS[key] || [{ number: 1, name: 'অধ্যায় ১' }]).map((c) => ({
+      ...c,
+      count: 0,
+    })),
+  }))
+}
+
 const EMBEDDING_DIMS = 768
 let statsCache: { data: RagSubjectCatalog[]; fetchedAt: number } | null = null
 let geminiKeyCursor = 0
@@ -66,7 +123,7 @@ export async function getRagCatalog(forceRefresh = false): Promise<RagSubjectCat
     return statsCache.data
   }
   const { url, key } = getRagConfig()
-  if (!url || !key) return []
+  if (!url || !key) return buildFallbackCatalog()
 
   try {
     const res = await fetch(`${url}/rest/v1/rpc/get_rag_stats`, {
@@ -79,7 +136,7 @@ export async function getRagCatalog(forceRefresh = false): Promise<RagSubjectCat
       body: '{}',
       signal: AbortSignal.timeout(8000),
     })
-    if (!res.ok) return statsCache?.data || []
+    if (!res.ok) return statsCache?.data || buildFallbackCatalog()
     const rows = (await res.json()) as Array<{
       subject: string
       chapter_number: number
@@ -104,19 +161,28 @@ export async function getRagCatalog(forceRefresh = false): Promise<RagSubjectCat
       }
     }
 
-    const catalog: RagSubjectCatalog[] = Object.keys(RAG_SUBJECT_LABELS)
-      .filter((k) => bySubject.has(k))
-      .map((k) => ({
+    // Include ALL subjects in RAG_SUBJECT_LABELS (plus any extra from Supabase) so ICT, BGS, Biology, etc. are always available
+    const allKeys = Array.from(new Set([...Object.keys(RAG_SUBJECT_LABELS), ...bySubject.keys()]))
+    const catalog: RagSubjectCatalog[] = allKeys.map((k) => {
+      const dbChapters = bySubject.has(k)
+        ? Array.from(bySubject.get(k)!.values()).sort((a, b) => a.number - b.number)
+        : []
+      const chapters =
+        dbChapters.length > 0
+          ? dbChapters
+          : (FALLBACK_CHAPTERS[k] || [{ number: 1, name: 'অধ্যায় ১' }]).map((c) => ({ ...c, count: 0 }))
+      return {
         key: k,
-        label: RAG_SUBJECT_LABELS[k],
-        chapters: Array.from(bySubject.get(k)!.values()).sort((a, b) => a.number - b.number),
-      }))
+        label: RAG_SUBJECT_LABELS[k] || k,
+        chapters,
+      }
+    })
 
     statsCache = { data: catalog, fetchedAt: Date.now() }
     return catalog
   } catch (err) {
     console.warn('[RAG] getRagCatalog failed:', err instanceof Error ? err.message : err)
-    return statsCache?.data || []
+    return statsCache?.data || buildFallbackCatalog()
   }
 }
 

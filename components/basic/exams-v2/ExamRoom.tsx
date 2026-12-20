@@ -30,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { SafeCourseContent } from "@/components/basic/courses/SafeCourseContent"
+import { SafeCourseContent, ZoomableImage } from "@/components/basic/courses/SafeCourseContent"
 import { EXAM_BOARD_MAP } from "@/lib/exams/constants"
 
 interface ExamQuestionItem {
@@ -504,19 +504,18 @@ export function ExamRoom({ examId }: { examId: string }) {
             </div>
           )}
 
-          {/* Question Images */}
+          {/* Question Images (Click to Zoom Lightbox) */}
           {currentQ.images.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {currentQ.images.map((im, idx) => (
-                <figure key={`${im.url}-${idx}`} className="rounded-xl border border-border bg-background p-2 space-y-1.5">
-                  <img
+                <div key={`${im.url}-${idx}`} className="flex justify-center">
+                  <ZoomableImage
                     src={im.url}
                     alt={im.caption || `প্রশ্ন ${currentIdx + 1}-এর চিত্র`}
-                    className="w-full max-h-64 object-contain rounded-lg"
-                    loading="lazy"
+                    caption={im.caption}
+                    maxHeightClass="max-h-64"
                   />
-                  {im.caption && <figcaption className="text-xs text-muted-foreground text-center">{im.caption}</figcaption>}
-                </figure>
+                </div>
               ))}
             </div>
           )}

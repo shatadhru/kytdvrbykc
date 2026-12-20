@@ -390,19 +390,36 @@ function CheckoutContent() {
       <Header />
 
       <main className="flex-1 container max-w-6xl mx-auto px-4 py-8 md:py-12">
-        {/* Page Heading */}
-        <div className="mb-8">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-            <Link href="/courses" className="hover:text-primary transition-colors">
-              কোর্সসমূহ
-            </Link>
-            <span>/</span>
-            <span className="text-foreground font-medium">চেকআউট ও পেমেন্ট</span>
+        {/* Page Heading + Clean Progress Steps */}
+        <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border/70 pb-5">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1.5">
+              <Link href="/courses" className="hover:text-primary transition-colors">
+                কোর্সসমূহ
+              </Link>
+              <span>/</span>
+              <span className="text-foreground font-medium">চেকআউট ও পেমেন্ট</span>
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">নিরাপদ চেকআউট</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              বিকাশ বা নগদের মাধ্যমে নিরাপদে ফি পরিশোধ করে সাথে সাথে ক্লাস শুরু করুন।
+            </p>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">নিরাপদ চেকআউট</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            আপনার পছন্দের পেমেন্ট পদ্ধতি নির্বাচন করে কোর্সটিতে দ্রুত এনরোল করুন।
-          </p>
+          <ol aria-label="চেকআউট ধাপ" className="flex items-center gap-2 text-xs font-semibold">
+            <li className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-1">
+              <CheckCircle2 className="size-3.5" aria-hidden="true" />
+              <span>কোর্স নির্বাচন</span>
+            </li>
+            <li className="text-muted-foreground" aria-hidden="true">→</li>
+            <li aria-current="step" className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1">
+              <Lock className="size-3.5" aria-hidden="true" />
+              <span>পেমেন্ট</span>
+            </li>
+            <li className="text-muted-foreground" aria-hidden="true">→</li>
+            <li className="inline-flex items-center gap-1.5 rounded-full bg-muted text-muted-foreground px-3 py-1">
+              <span>ক্লাসরুম আনলক</span>
+            </li>
+          </ol>
         </div>
 
         {/* Global Error Banner */}

@@ -21,7 +21,8 @@ export async function GET(req: NextRequest) {
 
     const userId = String(session.user.id)
     const isAdmin = (session.user as { role?: string }).role === 'admin'
-    const today = new Date().toISOString().slice(0, 10)
+    // Asia/Dhaka daily reset (UTC+6)
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10)
 
     const sessionsCacheKey = `ai:sessions:${userId}:${today}`
     const imagesCacheKey = `ai:media:${userId}:${today}:image`
@@ -68,12 +69,9 @@ export async function GET(req: NextRequest) {
       return price > 0 || paid > 0
     })
 
-    const sessionsLimit = isPaidEnrolled
-      ? Number((aiSettings as any)?.dailyChatPagesLimit ?? DAILY_SESSIONS_LIMIT)
-      : 3
-    const maxMsgsPerChat = Number((aiSettings as any)?.maxMessagesPerChat ?? MAX_MESSAGES_PER_CHAT)
     const imagesUploadLimit = Number((aiSettings as any)?.dailyImageUploadLimit ?? DAILY_IMAGES_LIMIT)
-    const dailyTokenLimit = isPaidEnrolled ? 20 : Number((aiSettings as any)?.unpaidDailyLimit ?? 3)
+    // 20 questions per day across ALL chat windows combined (unlimited chat windows)
+    const dailyTokenLimit = 20
 
     let dailySessionsUsed = typeof cachedDailySessions === 'number' ? cachedDailySessions : null
     if (dailySessionsUsed === null) {
@@ -112,7 +110,7 @@ export async function GET(req: NextRequest) {
       id: String(d.id),
       title: String(d.title || 'নতুন আলোচনা'),
       userMessageCount: Number(d.userMessageCount || 0),
-      isLocked: Boolean(d.isLocked),
+      isLocked: false,
       updatedAt: d.updatedAt,
     }))
 
@@ -134,11 +132,11 @@ export async function GET(req: NextRequest) {
         tokensRemaining,
         dailyLimit: isAdmin ? null : dailyTokenLimit,
         dailySessionsUsed,
-        dailySessionsLimit: isAdmin ? null : sessionsLimit,
-        dailySessionsRemaining: isAdmin ? null : Math.max(0, sessionsLimit - dailySessionsUsed),
+        dailySessionsLimit: null,
+        dailySessionsRemaining: null,
         imagesRemaining,
         imagesLimit: isAdmin ? null : imagesUploadLimit,
-        maxMessagesPerChat: isAdmin ? null : maxMsgsPerChat,
+        maxMessagesPerChat: null,
       },
     })
   } catch (error: any) {

@@ -857,6 +857,32 @@ export function CourseDetailView({ course, isEnrolled = false }: CourseDetailVie
                             </button>
                           )
                         )}
+                        {(lesson.questionBankUrl || lesson.hasQuestionBank) && (
+                          isEnrolled && lesson.questionBankUrl ? (
+                            <a
+                              href={getDownloadUrl(lesson.questionBankUrl, lesson.questionBankName || 'Question-Bank')}
+                              download={lesson.questionBankName || 'Question-Bank.pdf'}
+                              className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:underline font-semibold"
+                              title="প্রশ্নব্যাঙ্ক ডাউনলোড করুন"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span>•</span>
+                              <FileText className="size-3" />
+                              <span>প্রশ্নব্যাঙ্ক Download</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled
+                              className="inline-flex items-center gap-1 text-muted-foreground/80 font-medium cursor-not-allowed opacity-75"
+                              title="প্রশ্নব্যাঙ্ক শুধুমাত্র এনরোল্ড শিক্ষার্থীদের জন্য সংরক্ষিত"
+                            >
+                              <span>•</span>
+                              <Lock className="size-3 text-muted-foreground" />
+                              <span>প্রশ্নব্যাঙ্ক (লক করা)</span>
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
                   </div>

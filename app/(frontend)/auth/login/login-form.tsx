@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { useState, useEffect } from "react";
 import { authClient } from "@/payload/auth/client";
 import { toast } from "@/components/ui/toast";
-import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, Loader2Icon, ShieldCheck } from "lucide-react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -27,11 +27,13 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  const router = useRouter();
   const [formData, setFormdata] = useState({
     email: "",
     password: "",
@@ -41,12 +43,18 @@ export function LoginForm({
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [deviceLimitWarning, setDeviceLimitWarning] = useState(false);
+  const [redirectPath, setRedirectPath] = useState("/dashboard");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("reason") === "device_limit") {
         setDeviceLimitWarning(true);
+      }
+      const next = params.get("redirect") || "";
+      // Safe relative redirect only (prevents open-redirect)
+      if (next.startsWith("/") && !next.startsWith("//")) {
+        setRedirectPath(next);
       }
     }
   }, []);
@@ -56,14 +64,13 @@ export function LoginForm({
     try {
       await authClient.signIn.social({
         provider: "google",
-        callbackURL: "/dashboard",
+        callbackURL: redirectPath,
       });
     } catch (err: any) {
-      console.error("Google sign in error:", err);
       toast.add({
         type: "error",
-        title: "Google Sign-In Failed",
-        description: err?.message || "Failed to sign in with Google",
+        title: "গুগল লগইন ব্যর্থ",
+        description: err?.message || "গুগল দিয়ে লগইন করা যায়নি। আবার চেষ্টা করুন।",
       });
       setIsGoogleLoading(false);
     }
@@ -74,35 +81,32 @@ export function LoginForm({
     setIsLoading(true);
 
     try {
-      console.log(formData);
       const { data, error } = await authClient.signIn.email({
-        email: formData.email,
+        email: formData.email.trim(),
         password: formData.password,
-        callbackURL: "/dashboard",
+        callbackURL: redirectPath,
         rememberMe: true,
       });
 
       if (data) {
-        console.log(data);
         toast.add({
           type: "success",
-          title: "Login Success",
-          description: "You are logged in successfully",
+          title: "লগইন সফল",
+          description: "স্বাগতম! আপনার ড্যাশবোর্ডে নেওয়া হচ্ছে...",
         });
+        router.push(redirectPath);
       } else {
-        console.log(error);
         toast.add({
           type: "error",
-          title: "Login Failed",
-          description: error?.message || "You are not logged in successfully",
+          title: "লগইন ব্যর্থ",
+          description: error?.message || "ইমেইল বা পাসওয়ার্ড মেলেনি। আবার যাচাই করুন।",
         });
       }
     } catch (err: any) {
-      console.error(err);
       toast.add({
         type: "error",
-        title: "Error",
-        description: err?.message || "An unexpected error occurred",
+        title: "ত্রুটি",
+        description: err?.message || "অপ্রত্যাশিত সমস্যা হয়েছে।",
       });
     } finally {
       setIsLoading(false);
@@ -110,14 +114,14 @@ export function LoginForm({
   };
 
   return (
-    <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card className="rounded-2xl border-2 border-emerald-500/25 border-b-4 border-b-emerald-600 bg-card shadow-lg">
-        <CardHeader className="text-center pb-4">
+    <div className={cn("flex flex-col gap-5", className)} {...props}>
+      <Card className="rounded-2xl border border-border bg-card shadow-md">
+        <CardHeader className="text-center pb-3 space-y-1.5">
           <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             স্বাগতম! একাউন্টে প্রবেশ করুন
           </CardTitle>
-          <CardDescription className="text-xs sm:text-sm text-muted-foreground mt-1">
-            গুগল একাউন্ট অথবা আপনার ইমেইল দিয়ে সহজে লগইন করুন
+          <CardDescription className="text-xs sm:text-sm text-muted-foreground">
+            গুগল একাউন্ট অথবা নিবন্ধিত ইমেইল দিয়ে নিরাপদে লগইন করুন
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -155,7 +159,11 @@ export function LoginForm({
                 <FieldLabel htmlFor="email" className="text-xs font-semibold">ইমেইল ঠিকানা</FieldLabel>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
+                  autoComplete="username"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   placeholder="name@example.com"
                   required
                   value={formData.email}
@@ -163,7 +171,7 @@ export function LoginForm({
                     setFormdata({ ...formData, email: e.target.value })
                   }
                   disabled={isLoading}
-                  className="rounded-xl h-10"
+                  className="rounded-xl h-11"
                 />
               </Field>
               <Field>
@@ -180,7 +188,10 @@ export function LoginForm({
                 <InputGroup className="rounded-xl overflow-hidden">
                   <InputGroupInput
                     id="password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    enterKeyHint="done"
                     placeholder="পাসওয়ার্ড লিখুন"
                     required
                     value={formData.password}
@@ -188,13 +199,14 @@ export function LoginForm({
                       setFormdata({ ...formData, password: e.target.value })
                     }
                     disabled={isLoading}
-                    className="h-10"
+                    className="h-11"
                   />
                   <InputGroupAddon align="inline-end">
                     <InputGroupButton
                       type="button"
                       variant="ghost"
                       size="icon-xs"
+                      aria-pressed={showPassword}
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={
                         showPassword ? "পাসওয়ার্ড লুকান" : "পাসওয়ার্ড দেখুন"
@@ -235,6 +247,10 @@ export function LoginForm({
             </FieldGroup>
           </form>
         </CardContent>
+        <div className="border-t border-border/70 px-6 py-3 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+          <ShieldCheck className="size-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+          <span>সুরক্ষিত এনক্রিপ্টেড সেশন • সর্বোচ্চ ৩টি ডিভাইস অনুমোদিত</span>
+        </div>
       </Card>
       <FieldDescription className="px-6 text-center text-[11px] text-muted-foreground">
         প্রবেশের মাধ্যমে আপনি আমাদের{" "}

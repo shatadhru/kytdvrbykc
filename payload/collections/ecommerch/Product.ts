@@ -178,6 +178,31 @@ export const lessonFields: Field[] = [
     type: 'row',
     fields: [
       {
+        name: 'questionBank',
+        type: 'upload',
+        relationTo: 'media',
+        label: 'প্রশ্নব্যাঙ্ক ফাইল (Question Bank PDF - Optional)',
+        admin: {
+          width: '50%',
+          description: 'অ্যাডমিন থেকে যুক্ত করলে তবেই শিক্ষার্থীদের ক্লাসে "প্রশ্নব্যাঙ্ক Download" দেখাবে।',
+        },
+      },
+      {
+        name: 'questionBankUrl',
+        type: 'text',
+        label: 'প্রশ্নব্যাঙ্ক ডিরেক্ট লিঙ্ক / Drive URL (Optional)',
+        admin: {
+          width: '50%',
+          placeholder: 'https://...',
+          description: 'প্রশ্নব্যাঙ্ক PDF-এর ডাউনলোড বা Drive লিংক (না দিলে বাটন দেখাবে না)।',
+        },
+      },
+    ],
+  },
+  {
+    type: 'row',
+    fields: [
+      {
         name: 'quranVersePreset',
         type: 'select',
         label: 'অনুপ্রেরণামূলক কুরআনের আয়াত (Motivational Quranic Verse)',

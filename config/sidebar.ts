@@ -238,6 +238,17 @@ export const sidebarConfig: SidebarConfig = {
       adminOnly: true,
     },
     {
+      id: "cq-grading",
+      label: "CQ খাতা কাটা",
+      href: "/dashboard/manage-exams?tab=grading",
+      icon: BookBookmarkBoldDuotone,
+      color: "text-amber-500",
+      hexColor: "#f59e0b",
+      bgColor: "bg-amber-500/15 dark:bg-amber-500/25",
+      badge: "CQ",
+      adminOnly: true,
+    },
+    {
       id: "manage-routines",
       label: "রুটিন ম্যানেজমেন্ট",
       href: "/dashboard/routines",

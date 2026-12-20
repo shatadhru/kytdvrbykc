@@ -102,8 +102,8 @@ export function SignUpForm({
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card className="rounded-2xl border-2 border-emerald-500/25 border-b-4 border-b-emerald-600 bg-card shadow-lg">
-        <CardHeader className="text-center pb-4">
+      <Card className="rounded-2xl border border-border bg-card shadow-md">
+        <CardHeader className="text-center pb-3 space-y-1.5">
           <CardTitle className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             নতুন শিক্ষার্থী নিবন্ধন
           </CardTitle>
@@ -146,7 +146,10 @@ export function SignUpForm({
                 <FieldLabel htmlFor="name" className="text-xs font-semibold">আপনার নাম</FieldLabel>
                 <Input
                   id="name"
+                  name="name"
                   type="text"
+                  autoComplete="name"
+                  enterKeyHint="next"
                   placeholder="পুরো নাম লিখুন"
                   required
                   value={formData.name}
@@ -154,14 +157,18 @@ export function SignUpForm({
                     setFormdata({ ...formData, name: e.target.value })
                   }
                   disabled={isLoading}
-                  className="rounded-xl h-10"
+                  className="rounded-xl h-11"
                 />
               </Field>
               <Field>
                 <FieldLabel htmlFor="email" className="text-xs font-semibold">ইমেইল ঠিকানা</FieldLabel>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
+                  autoComplete="username"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   placeholder="name@example.com"
                   required
                   value={formData.email}
@@ -169,7 +176,7 @@ export function SignUpForm({
                     setFormdata({ ...formData, email: e.target.value })
                   }
                   disabled={isLoading}
-                  className="rounded-xl h-10"
+                  className="rounded-xl h-11"
                 />
               </Field>
               <Field>
@@ -177,7 +184,11 @@ export function SignUpForm({
                 <InputGroup className="rounded-xl overflow-hidden">
                   <InputGroupInput
                     id="password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    minLength={8}
+                    enterKeyHint="done"
                     placeholder="কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড"
                     required
                     value={formData.password}
@@ -185,13 +196,14 @@ export function SignUpForm({
                       setFormdata({ ...formData, password: e.target.value })
                     }
                     disabled={isLoading}
-                    className="h-10"
+                    className="h-11"
                   />
                   <InputGroupAddon align="inline-end">
                     <InputGroupButton
                       type="button"
                       variant="ghost"
                       size="icon-xs"
+                      aria-pressed={showPassword}
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "পাসওয়ার্ড লুকান" : "পাসওয়ার্ড দেখুন"}
                       disabled={isLoading}

@@ -114,6 +114,9 @@ export default buildConfig({
     ExamAttempts,
   ],
   globals: [SiteSettings, AISettings, CookieConsent, ...generateAdminGlobals()],
+  graphQL: {
+    disablePlaygroundInProduction: true,
+  },
   editor: lexicalEditor(),
   email: payloadEmailAdapter(),
   secret: process.env.PAYLOAD_SECRET || '',

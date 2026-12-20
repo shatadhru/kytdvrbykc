@@ -38,6 +38,51 @@ export function Footer({ className = '' }: FooterProps) {
     customMethods: [],
   })
 
+  // Live Site Health check (runs on mount and every 5 minutes)
+  const [siteHealth, setSiteHealth] = useState<{
+    status: 'checking' | 'ok' | 'degraded'
+    latencyMs: number | null
+    lastChecked: string | null
+  }>({ status: 'checking', latencyMs: null, lastChecked: null })
+
+  useEffect(() => {
+    let active = true
+    const checkHealth = async () => {
+      const start = performance.now()
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' })
+        const latencyMs = Math.round(performance.now() - start)
+        if (!active) return
+        if (res.ok) {
+          setSiteHealth({
+            status: 'ok',
+            latencyMs,
+            lastChecked: new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
+          })
+        } else {
+          setSiteHealth({
+            status: 'degraded',
+            latencyMs,
+            lastChecked: new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
+          })
+        }
+      } catch {
+        if (!active) return
+        setSiteHealth({
+          status: 'degraded',
+          latencyMs: null,
+          lastChecked: new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
+        })
+      }
+    }
+    void checkHealth()
+    const interval = window.setInterval(checkHealth, 5 * 60 * 1000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [])
+
   useEffect(() => {
     if (!settings) return
 
@@ -180,9 +225,32 @@ export function Footer({ className = '' }: FooterProps) {
               কোম্পানি তথ্য | ট্রেড লাইসেন্স নং : 011B-155E-TIN নম্বর : 476655532048
             </p>
           </div>
-          <div className="flex items-center gap-4">
-            <Link href="/health" className="hover:text-foreground transition-colors">
-              সিস্টেম হেলথ
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/health"
+              title={
+                siteHealth.lastChecked
+                  ? `শেষ যাচাই: ${siteHealth.lastChecked} (প্রতি ৫ মিনিটে অটো-চেক)`
+                  : 'প্রতি ৫ মিনিটে অটো-চেক'
+              }
+              className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-emerald-500/40 transition-colors"
+            >
+              <span
+                className={`size-2 rounded-full ${
+                  siteHealth.status === 'ok'
+                    ? 'bg-emerald-500'
+                    : siteHealth.status === 'degraded'
+                      ? 'bg-rose-500'
+                      : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              <span>
+                {siteHealth.status === 'ok'
+                  ? `সিস্টেম সক্রিয়${siteHealth.latencyMs !== null ? ` (${siteHealth.latencyMs}ms)` : ''}`
+                  : siteHealth.status === 'degraded'
+                    ? 'সিস্টেম সমস্যা'
+                    : 'হেলথ চেক...'}
+              </span>
             </Link>
             <span>•</span>
             <Link href="/auth/privacy" className="hover:text-foreground transition-colors">

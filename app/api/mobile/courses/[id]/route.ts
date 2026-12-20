@@ -125,6 +125,9 @@ export async function GET(
       const noteUrl =
         l.classNoteUrl ||
         (typeof l.classNote === 'object' && l.classNote?.url ? l.classNote.url : null)
+      const questionBankUrl =
+        l.questionBankUrl ||
+        (typeof l.questionBank === 'object' && l.questionBank?.url ? l.questionBank.url : null)
 
       return {
         id: lessonId,
@@ -135,6 +138,7 @@ export async function GET(
         isFreePreview,
         hasSlide: Boolean(slideUrl),
         hasNote: Boolean(noteUrl),
+        hasQuestionBank: Boolean(questionBankUrl),
         quranVerse: l.quranVerse || null,
         lastWatchedSecond: lastWatchedSeconds[lessonId] || 0,
         ...(canAccessMaterials
@@ -142,6 +146,7 @@ export async function GET(
               youtubeVideoIdOrUrl: l.youtubeVideoIdOrUrl || null,
               classSlideUrl: slideUrl,
               classNoteUrl: noteUrl,
+              questionBankUrl: questionBankUrl || null,
             }
           : {}),
       }

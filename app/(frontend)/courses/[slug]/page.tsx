@@ -76,6 +76,8 @@ async function getCourse(rawSlug: string) {
           classNote: true,
           classSlideUrl: true,
           classNoteUrl: true,
+          questionBank: true,
+          questionBankUrl: true,
           quranVersePreset: true,
           customVerseSurah: true,
           customVerseArabic: true,
@@ -96,6 +98,8 @@ async function getCourse(rawSlug: string) {
         classNote: true,
         classSlideUrl: true,
         classNoteUrl: true,
+        questionBank: true,
+        questionBankUrl: true,
         quranVersePreset: true,
         customVerseSurah: true,
         customVerseArabic: true,
@@ -241,6 +245,8 @@ export default async function CoursePage({ params, searchParams }: Props) {
     let classSlideName: string = 'Class-Slide.pptx'
     let classNoteUrl: string | undefined = undefined
     let classNoteName: string = 'Class-Note.pdf'
+    let questionBankUrl: string | undefined = undefined
+    let questionBankName: string = 'Question-Bank.pdf'
 
     if (isEnrolled) {
       const slideId = getDocId(l.classSlide)
@@ -263,6 +269,17 @@ export default async function CoursePage({ params, searchParams }: Props) {
         classNoteUrl = l.classNoteUrl.trim()
       } else if (typeof l.classNote === 'string' && (l.classNote.startsWith('http') || l.classNote.startsWith('/'))) {
         classNoteUrl = l.classNote.trim()
+      }
+
+      const qbId = getDocId(l.questionBank)
+      const qbDoc = (qbId && mediaMap[qbId]) || (typeof l.questionBank === 'object' ? l.questionBank : null)
+      if (qbDoc) {
+        questionBankUrl = qbDoc.url || qbDoc.cloudinary?.secure_url
+        questionBankName = qbDoc.filename || qbDoc.alt || 'Question-Bank.pdf'
+      } else if (typeof l.questionBankUrl === 'string' && l.questionBankUrl.trim()) {
+        questionBankUrl = l.questionBankUrl.trim()
+      } else if (typeof l.questionBank === 'string' && (l.questionBank.startsWith('http') || l.questionBank.startsWith('/'))) {
+        questionBankUrl = l.questionBank.trim()
       }
     }
 
@@ -318,10 +335,13 @@ export default async function CoursePage({ params, searchParams }: Props) {
       videoSource,
       classSlideUrl,
       classNoteUrl,
+      questionBankUrl,
       classSlideName,
       classNoteName,
+      questionBankName,
       hasSlide: Boolean(l.classSlide || l.classSlideUrl),
       hasNote: Boolean(l.classNote || l.classNoteUrl),
+      hasQuestionBank: Boolean(l.questionBank || l.questionBankUrl),
       isEnrolled,
       quranVerse,
     }
@@ -364,10 +384,13 @@ export default async function CoursePage({ params, searchParams }: Props) {
           : undefined,
       classSlideUrl: isEnrolled ? resolvedLesson?.classSlideUrl : undefined,
       classNoteUrl: isEnrolled ? resolvedLesson?.classNoteUrl : undefined,
+      questionBankUrl: isEnrolled ? resolvedLesson?.questionBankUrl : undefined,
       classSlideName: resolvedLesson?.classSlideName,
       classNoteName: resolvedLesson?.classNoteName,
+      questionBankName: resolvedLesson?.questionBankName,
       hasNote: Boolean(l.classNote || l.classNoteUrl),
       hasSlide: Boolean(l.classSlide || l.classSlideUrl),
+      hasQuestionBank: Boolean(l.questionBank || l.questionBankUrl),
       quranVerse: resolvedLesson?.quranVerse,
     }
   })

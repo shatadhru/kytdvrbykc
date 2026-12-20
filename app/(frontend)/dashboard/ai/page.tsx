@@ -118,8 +118,9 @@ export default function DashboardAIPage() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([makeWelcomeMessage()])
   const [ragCatalog, setRagCatalog] = useState<RagSubjectOption[]>([])
-  const [ragSubject, setRagSubject] = useState<string>("all")
-  const [ragChapter, setRagChapter] = useState<string>("all")
+  const [ragSubject, setRagSubject] = useState<string>("")
+  const [ragChapter, setRagChapter] = useState<string>("")
+  const isChapterSelected = Boolean(ragSubject && ragChapter)
   const [sessions, setSessions] = useState<SavedSessionItem[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [userMessageCount, setUserMessageCount] = useState(0)
@@ -146,15 +147,12 @@ export default function DashboardAIPage() {
   })
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  // Quota & block state
+  // Quota & block state (20 questions/day across all chat windows)
   const [unlimited, setUnlimited] = useState(false)
-  const [tokensRemaining, setTokensRemaining] = useState<number | null>(3)
-  const [dailyTokenLimit, setDailyTokenLimit] = useState<number | null>(3)
-  const [dailySessionsRemaining, setDailySessionsRemaining] = useState<number | null>(3)
-  const [dailySessionsLimit, setDailySessionsLimit] = useState<number | null>(3)
+  const [tokensRemaining, setTokensRemaining] = useState<number | null>(20)
+  const [dailyTokenLimit, setDailyTokenLimit] = useState<number | null>(20)
   const [imagesRemaining, setImagesRemaining] = useState<number | null>(3)
   const [imagesLimit, setImagesLimit] = useState<number | null>(3)
-  const [maxMessagesPerChat, setMaxMessagesPerChat] = useState<number | null>(5)
   const [blockInfo, setBlockInfo] = useState<{
     isBlocked: boolean
     reason?: string
@@ -173,19 +171,10 @@ export default function DashboardAIPage() {
       if (d.quota) {
         if (d.quota.unlimited) {
           setUnlimited(true)
-          setDailySessionsRemaining(null)
-          setDailySessionsLimit(null)
           setImagesRemaining(null)
           setImagesLimit(null)
-          setMaxMessagesPerChat(null)
         } else {
           setUnlimited(false)
-          if (typeof d.quota.dailySessionsRemaining === "number") {
-            setDailySessionsRemaining(d.quota.dailySessionsRemaining)
-          }
-          if (typeof d.quota.dailySessionsLimit === "number") {
-            setDailySessionsLimit(d.quota.dailySessionsLimit)
-          }
           if (typeof d.quota.imagesRemaining === "number") {
             setImagesRemaining(d.quota.imagesRemaining)
           }
@@ -197,9 +186,6 @@ export default function DashboardAIPage() {
           }
           if (typeof d.quota.imagesLimit === "number") {
             setImagesLimit(d.quota.imagesLimit)
-          }
-          if (typeof d.quota.maxMessagesPerChat === "number") {
-            setMaxMessagesPerChat(d.quota.maxMessagesPerChat)
           }
         }
       }
@@ -345,7 +331,7 @@ export default function DashboardAIPage() {
   const sendMessage = async (textOverride?: string) => {
     const query = (textOverride ?? input).trim()
     const attachedNow = textOverride ? [] : files
-    if ((!query && attachedNow.length === 0) || loading || (!unlimited && (isLocked || blockInfo.isBlocked))) return
+    if ((!query && attachedNow.length === 0) || loading || (!unlimited && blockInfo.isBlocked)) return
 
     // Admin Chat Intercept: if admin pastes YouTube/Slide class links directly in chat, auto-fill the form + preview
     if (isAdminUser && attachedNow.length === 0 && /(youtube\.com|youtu\.be)/i.test(query)) {
@@ -367,6 +353,12 @@ export default function DashboardAIPage() {
         if (!textOverride) setInput("")
         return
       }
+    }
+
+    // Mandatory subject & chapter check before chatting
+    if (!isChapterSelected) {
+      setFileError("চ্যাট শুরু করতে অবশ্যই উপর থেকে বিষয় ও অধ্যায় নির্বাচন করুন।")
+      return
     }
 
     const userMsg: ChatMessage = {
@@ -396,8 +388,8 @@ export default function DashboardAIPage() {
         formData.append("message", query)
         formData.append("model", mode)
         formData.append("persistSession", "true")
-        if (ragSubject !== "all") formData.append("ragSubject", ragSubject)
-        if (ragChapter !== "all") formData.append("ragChapter", ragChapter)
+        if (ragSubject) formData.append("ragSubject", ragSubject)
+        if (ragChapter) formData.append("ragChapter", ragChapter)
         if (activeSessionId) formData.append("sessionId", activeSessionId)
         formData.append("history", JSON.stringify(historyPayload))
         for (const f of attachedNow) {
@@ -415,8 +407,8 @@ export default function DashboardAIPage() {
             message: query,
             model: mode,
             persistSession: true,
-            ragSubject: ragSubject !== "all" ? ragSubject : undefined,
-            ragChapter: ragChapter !== "all" ? Number(ragChapter) : undefined,
+            ragSubject: ragSubject || undefined,
+            ragChapter: ragChapter ? Number(ragChapter) : undefined,
             sessionId: activeSessionId || undefined,
             history: historyPayload,
           }),
@@ -452,9 +444,6 @@ export default function DashboardAIPage() {
         }
         if (typeof data?.dailyLimit === "number") {
           setDailyTokenLimit(data.dailyLimit)
-        }
-        if (typeof data?.dailySessionsRemaining === "number") {
-          setDailySessionsRemaining(data.dailySessionsRemaining)
         }
         if (typeof data?.imagesRemaining === "number") {
           setImagesRemaining(data.imagesRemaining)
@@ -537,15 +526,7 @@ export default function DashboardAIPage() {
                     <span className="text-xs font-semibold truncate">{s.title}</span>
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-muted-foreground">
-                    <span>
-                      {s.userMessageCount}
-                      {unlimited ? "" : `/${maxMessagesPerChat ?? 5}`} মেসেজ
-                    </span>
-                    {!unlimited && s.isLocked && (
-                      <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                        <Lock className="size-2.5" /> সম্পন্ন
-                      </span>
-                    )}
+                    <span>{s.userMessageCount}টি প্রশ্ন</span>
                   </div>
                 </div>
                 <button
@@ -607,11 +588,11 @@ export default function DashboardAIPage() {
               <Bot className="size-4.5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-bold text-foreground truncate">Nexa AI</h1>
+              <h1 className="text-sm sm:text-base font-bold text-foreground truncate">Nexa AI · দেলোয়ার স্যার</h1>
               <p className="text-[11px] text-muted-foreground truncate">
                 {unlimited
                   ? "অ্যাডমিন মোড • আনলিমিটেড"
-                  : `এই চ্যাট: ${userMessageCount}/${maxMessagesPerChat ?? 5} মেসেজ`}
+                  : `দৈনিক সব চ্যাট মিলিয়ে ${tokensRemaining ?? dailyTokenLimit ?? 20}/${dailyTokenLimit ?? 20}টি প্রশ্ন বাকি`}
               </p>
             </div>
           </div>
@@ -628,24 +609,17 @@ export default function DashboardAIPage() {
               <>
                 <Badge
                   variant="outline"
-                  className="h-8 px-2 text-[10px] sm:text-[11px] font-bold border-indigo-500/35 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 tabular-nums"
-                  title="আজকের প্রশ্ন/টোকেন বাকি"
+                  className="h-8 px-2.5 text-[10px] sm:text-[11px] font-bold border-indigo-500/35 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 tabular-nums"
+                  title="সব চ্যাট উইন্ডো মিলিয়ে আজকের বাকি প্রশ্ন"
                 >
-                  টোকেন {tokensRemaining ?? dailyTokenLimit ?? 3}/{dailyTokenLimit ?? 3}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="h-8 px-2 text-[10px] sm:text-[11px] font-bold border-border bg-muted/50 text-foreground tabular-nums"
-                  title="আজকের নতুন চ্যাট পেজ বাকি"
-                >
-                  চ্যাট {dailySessionsRemaining ?? 3}/{dailySessionsLimit ?? 3}
+                  আজকের প্রশ্ন {tokensRemaining ?? dailyTokenLimit ?? 20}/{dailyTokenLimit ?? 20}
                 </Badge>
                 <Badge
                   variant="outline"
                   className="h-8 px-2 text-[10px] sm:text-[11px] font-bold border-border bg-muted/50 text-foreground tabular-nums"
                   title="আজকের ছবি আপলোড বাকি"
                 >
-                  আপলোড {imagesRemaining ?? 3}/{imagesLimit ?? 3}
+                  ছবি {imagesRemaining ?? 3}/{imagesLimit ?? 3}
                 </Badge>
               </>
             )}
@@ -697,57 +671,72 @@ export default function DashboardAIPage() {
           />
         )}
 
-        {/* Syllabus Subject & Chapter RAG Filter Bar */}
-        {ragCatalog.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-2.5 py-2 shrink-0">
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-none sm:w-52">
-              <label htmlFor="rag-subject-select" className="text-xs font-semibold text-muted-foreground shrink-0">
-                বিষয়
-              </label>
-              <Select
-                value={ragSubject}
-                onValueChange={(val) => {
-                  if (!val) return
-                  setRagSubject(val)
-                  setRagChapter("all")
-                }}
-              >
-                <SelectTrigger id="rag-subject-select" className="h-9 text-xs bg-background">
-                  <SelectValue placeholder="সব SSC বিষয়" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">সব SSC বিষয় (All)</SelectItem>
-                  {ragCatalog.map((s) => (
-                    <SelectItem key={s.key} value={s.key}>
-                      {s.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {ragSubject !== "all" && (
-              <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:w-64">
-                <label htmlFor="rag-chapter-select" className="text-xs font-semibold text-muted-foreground shrink-0">
-                  অধ্যায়
-                </label>
-                <Select value={ragChapter} onValueChange={(v) => v && setRagChapter(v)}>
-                  <SelectTrigger id="rag-chapter-select" className="h-9 text-xs bg-background">
-                    <SelectValue placeholder="সকল অধ্যায়" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">সকল অধ্যায়</SelectItem>
-                    {(ragCatalog.find((s) => s.key === ragSubject)?.chapters || []).map((ch) => (
-                      <SelectItem key={ch.number} value={String(ch.number)}>
-                        অধ্যায় {ch.number}: {ch.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+        {/* Mandatory Syllabus Subject & Chapter RAG Selector Bar */}
+        <div
+          className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 shrink-0 ${
+            isChapterSelected
+              ? "border-emerald-500/35 bg-emerald-500/5"
+              : "border-amber-500/50 bg-amber-500/10"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-none sm:w-56">
+            <label htmlFor="rag-subject-select" className="text-xs font-bold text-foreground shrink-0">
+              বিষয় *
+            </label>
+            <Select
+              value={ragSubject}
+              onValueChange={(val) => {
+                if (!val) return
+                setRagSubject(val)
+                setRagChapter("")
+                setFileError(null)
+              }}
+            >
+              <SelectTrigger id="rag-subject-select" className="h-9 text-xs bg-background">
+                <SelectValue placeholder="বিষয় নির্বাচন করুন..." />
+              </SelectTrigger>
+              <SelectContent>
+                {ragCatalog.map((s) => (
+                  <SelectItem key={s.key} value={s.key}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        )}
+
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:w-64">
+            <label htmlFor="rag-chapter-select" className="text-xs font-bold text-foreground shrink-0">
+              অধ্যায় *
+            </label>
+            <Select
+              value={ragChapter}
+              disabled={!ragSubject}
+              onValueChange={(v) => {
+                if (!v) return
+                setRagChapter(v)
+                setFileError(null)
+              }}
+            >
+              <SelectTrigger id="rag-chapter-select" className="h-9 text-xs bg-background">
+                <SelectValue placeholder={ragSubject ? "অধ্যায় নির্বাচন করুন..." : "আগে বিষয় বেছে নিন"} />
+              </SelectTrigger>
+              <SelectContent>
+                {(ragCatalog.find((s) => s.key === ragSubject)?.chapters || []).map((ch) => (
+                  <SelectItem key={ch.number} value={String(ch.number)}>
+                    অধ্যায় {ch.number}: {ch.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {!isChapterSelected && (
+            <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+              চ্যাট করতে বিষয় ও অধ্যায় সিলেক্ট করা বাধ্যতামূলক
+            </span>
+          )}
+        </div>
 
         {/* Chat Messages Area */}
         <div
@@ -1056,6 +1045,7 @@ export default function DashboardAIPage() {
 
             <Textarea
               value={input}
+              disabled={!isChapterSelected && !isAdminUser}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1064,12 +1054,16 @@ export default function DashboardAIPage() {
                 }
               }}
               rows={1}
-              placeholder="প্রশ্ন লিখো অথবা ছবি/PDF/ভিডিও দাও..."
+              placeholder={
+                isChapterSelected
+                  ? "প্রশ্ন লিখো অথবা ছবি/PDF/ভিডিও দাও..."
+                  : "চ্যাট শুরু করতে আগে উপর থেকে বিষয় ও অধ্যায় নির্বাচন করো..."
+              }
               className="min-h-10 max-h-28 resize-none border-0 bg-transparent focus-visible:ring-0 text-sm px-2 py-2"
             />
             <Button
               type="submit"
-              disabled={loading || (!input.trim() && files.length === 0)}
+              disabled={loading || (!isChapterSelected && !isAdminUser) || (!input.trim() && files.length === 0)}
               className="h-10 px-3 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold gap-1.5 shrink-0 cursor-pointer"
             >
               {loading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}

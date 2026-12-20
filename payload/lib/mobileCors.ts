@@ -41,6 +41,11 @@ export function withMobileCors<T extends NextResponse>(req: Request, res: T): T 
 
 export function isValidMobileRedirectUri(raw: string): boolean {
   if (!raw || typeof raw !== 'string') return false
-  if (!raw.startsWith('delowarsir://')) return false
-  return /^delowarsir:\/\/[a-zA-Z0-9_./-]+$/.test(raw)
+  if (raw.startsWith('delowarsir://')) {
+    return /^delowarsir:\/\/[a-zA-Z0-9_./-]+$/.test(raw)
+  }
+  if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1):1420(\/[a-zA-Z0-9_./-]*)?$/.test(raw)) {
+    return true
+  }
+  return false
 }

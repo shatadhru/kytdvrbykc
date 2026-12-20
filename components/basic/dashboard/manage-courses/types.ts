@@ -40,6 +40,8 @@ export interface LessonItem {
   classSlideUrl?: string
   classNote?: string | { id: string; url?: string; filename?: string } | null
   classNoteUrl?: string
+  questionBank?: string | { id: string; url?: string; filename?: string } | null
+  questionBankUrl?: string
   quranVersePreset?: string
   customVerseSurah?: string
   customVerseArabic?: string

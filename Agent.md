@@ -63,6 +63,18 @@ This repository is a full-featured **Learning Management System (LMS)** built wi
   - Once processed, mark the order status atomically to prevent race conditions.
 - **Amount Verification:** Before confirming an order, verify that the executed payment amount returned by bKash matches the calculated order total in the database.
 
+### 4.5. Pre-Deploy Security Gate (MANDATORY Before VPS Hosting)
+**NEVER deploy or host this project to the VPS without running and passing EVERY check below:**
+1. **Dependency Vulnerability Audit:** Run `pnpm audit --prod`. Resolve all Critical/High vulnerabilities via safe patch/minor updates or `pnpm.overrides` without introducing breaking changes; document any unavoidable transitive waivers.
+2. **Secret & Env Leak Check:** Verify `.env`, `.env.local`, private keys, and plaintext password files are NOT tracked in git (`git ls-files | grep -E '\.env|secret|password'`). Never log credentials, tokens, or `formData` passwords in client/server logs.
+3. **API Auth, IDOR & Access Control Sweep:** Verify every `/api/admin/**`, `/api/v1/manage/**`, `/api/user/**`, and `/api/mobile/**` route enforces server-side session + role checks (`admin`/`teacher` or resource ownership), bounded pagination (`limit <= 100`), and never trusts client-supplied `role` or `userId`.
+4. **Upload, Download, XSS & Open-Redirect Defense:**
+   - Every file upload route must validate file size AND magic bytes (never MIME header alone) and sanitize folder/file paths.
+   - Proxy/download routes (`/api/download`) must strictly allow-list hosts, block `..` path traversal, and never redirect to unvalidated URLs in `catch` blocks.
+   - Audit every `dangerouslySetInnerHTML` (KaTeX must use `trust: false`) and ensure GraphQL Playground is disabled in production.
+5. **Payment & Rate-Limit Integrity:** Verify bKash/Nagad routes enforce server-side amount calculation, TrxID/paymentID idempotency, and rate limiting on auth/checkout/AI routes.
+6. **Build & Local Verification First:** Run `pnpm build` (and local Docker build test when deploying containerized) and verify `/api/health` + core flows pass BEFORE pushing/deploying to the VPS. If any Critical/High security issue is unresolved, **STOP and fix it before hosting**.
+
 ---
 
 ## 5. Communication

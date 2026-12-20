@@ -122,8 +122,8 @@ async function main() {
     }
 
     const section = String(q.section_type || '').toLowerCase()
-    const isCq = section.includes('cq') || (Array.isArray(q.sub_questions) && q.sub_questions.length > 0)
-    const isMcq = section.includes('mcq') || (q.options && typeof q.options === 'object')
+    const isMcq = section.includes('mcq')
+    const isCq = !isMcq && (section.includes('cq_creative') || section.endsWith('_cq') || (Array.isArray(q.sub_questions) && q.sub_questions.length > 0))
 
     if (!isCq && !isMcq) {
       ignored++

@@ -3,6 +3,20 @@ import crypto from "crypto"
 import { getPayload } from "payload"
 import config from "@payload-config"
 import { getServerSession } from "@delmaredigital/payload-better-auth"
+import { detectSafeFileType } from "@/lib/exams/storage"
+
+function isSafeAvatarBuffer(buf: Buffer): boolean {
+  if (detectSafeFileType(buf, false)) return true
+  // GIF87a / GIF89a
+  if (buf.length >= 6 && (buf.subarray(0, 6).toString("ascii") === "GIF87a" || buf.subarray(0, 6).toString("ascii") === "GIF89a")) {
+    return true
+  }
+  // AVIF (ISO BMFF ftyp box)
+  if (buf.length >= 12 && buf.subarray(4, 8).toString("ascii") === "ftyp") {
+    return true
+  }
+  return false
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -41,9 +55,18 @@ export async function POST(req: NextRequest) {
     }
 
     // Limit file size to 5MB
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
       return NextResponse.json(
-        { error: "File size exceeds 5MB limit." },
+        { error: "File size must be between 1 byte and 5MB." },
+        { status: 400 }
+      )
+    }
+
+    // Magic-byte verification — never trust client Content-Type header alone
+    const magicBuf = Buffer.from(await file.slice(0, 16).arrayBuffer())
+    if (!isSafeAvatarBuffer(magicBuf)) {
+      return NextResponse.json(
+        { error: "Invalid image file signature. Only real JPEG, PNG, WebP, GIF, or AVIF images are allowed." },
         { status: 400 }
       )
     }
@@ -106,8 +129,7 @@ export async function POST(req: NextRequest) {
       publicId: data.public_id,
     })
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Internal server error occurred."
-    return NextResponse.json({ error: message }, { status: 500 })
+    console.error("POST /api/upload/avatar error:", error)
+    return NextResponse.json({ error: "Failed to upload avatar." }, { status: 500 })
   }
 }

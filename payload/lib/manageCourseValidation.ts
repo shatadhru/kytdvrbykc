@@ -256,6 +256,14 @@ export function normalizeLessonsArray(
       }
     }
 
+    const questionBankUrl = typeof raw.questionBankUrl === 'string' ? raw.questionBankUrl.trim() : ''
+    if (questionBankUrl && !isValidHttpUrl(questionBankUrl)) {
+      return {
+        lessons: [],
+        error: `Lesson "${lessonTitle}": "questionBankUrl" must be a valid http(s) URL.`,
+      }
+    }
+
     const parsedOrder = Number(raw.order)
     const order = Number.isFinite(parsedOrder) && parsedOrder >= 1 ? parsedOrder : i + 1
 
@@ -272,6 +280,7 @@ export function normalizeLessonsArray(
 
     const classSlideId = extractMediaId(raw.classSlide)
     const classNoteId = extractMediaId(raw.classNote)
+    const questionBankId = extractMediaId(raw.questionBank)
 
     const lessonObj: Record<string, any> = {
       ...(typeof raw.id === 'string' && raw.id.trim() ? { id: raw.id.trim() } : {}),
@@ -289,6 +298,7 @@ export function normalizeLessonsArray(
       youtubeVideoIdOrUrl: videoValue,
       classSlideUrl,
       classNoteUrl,
+      questionBankUrl,
       quranVersePreset:
         typeof raw.quranVersePreset === 'string' && raw.quranVersePreset.trim()
           ? raw.quranVersePreset.trim()
@@ -297,6 +307,7 @@ export function normalizeLessonsArray(
 
     if (classSlideId) lessonObj.classSlide = classSlideId
     if (classNoteId) lessonObj.classNote = classNoteId
+    if (questionBankId) lessonObj.questionBank = questionBankId
     if (lessonObj.quranVersePreset === 'custom') {
       lessonObj.customVerseSurah =
         typeof raw.customVerseSurah === 'string' ? raw.customVerseSurah.trim() : ''

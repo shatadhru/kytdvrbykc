@@ -158,10 +158,9 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    const guestLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
-    const dailyLimit = isPaidEnrolled ? 20 : guestLimit
+    const dailyLimit = 20
 
-    const today = new Date().toISOString().slice(0, 10)
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10)
     const limitKey = `ai:limit:${userIdentifier}:${today}`
     const currentCount = ((await cache.get(limitKey)) as number) || 0
     const remaining = isAdmin ? null : Math.max(0, dailyLimit - currentCount)
@@ -319,6 +318,18 @@ export async function POST(req: NextRequest) {
       userMessage = 'এই ফাইলটি সহজ ভাষায় ছোট করে বুঝিয়ে দাও।'
     }
 
+    // Mandatory subject & chapter selection for dashboard/app academic chat
+    if (persistSession && (!ragSubject || ragChapter === null || ragChapter < 1)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'CHAPTER_REQUIRED',
+          error: 'চ্যাট শুরু করার আগে অবশ্যই বিষয় (Subject) এবং অধ্যায় (Chapter) নির্বাচন করতে হবে।',
+        },
+        { status: 400 }
+      )
+    }
+
     if (attachments.length > 0 && !session?.user?.id) {
       return NextResponse.json(
         { success: false, error: 'ফাইল আপলোড করে AI ব্যবহার করতে লগইন করুন।' },
@@ -426,13 +437,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Strict Rate Limiting / Quota Check & Ban/Nudity Block Check
-    const guestLimit = Number(aiSettings?.unpaidDailyLimit ?? 3)
-    const DAILY_SESSIONS_LIMIT = isPaidEnrolled ? Number(aiSettings?.dailyChatPagesLimit ?? 4) : 3
-    const MAX_MESSAGES_PER_CHAT = Number(aiSettings?.maxMessagesPerChat ?? 5)
+    // 2. Strict Rate Limiting / Quota Check (20 questions/day across ALL chats, unlimited windows)
     const DAILY_IMAGES_LIMIT = Number(aiSettings?.dailyImageUploadLimit ?? 3)
     const NUDITY_BLOCK_HOURS = Number(aiSettings?.nudityBlockHours ?? 5)
-    const dailyLimit = !persistSession ? 150 : isPaidEnrolled ? 20 : guestLimit
+    const dailyLimit = !persistSession ? 150 : 20
 
     if (session?.user?.id && !isAdmin) {
       const uid = String(session.user.id)
@@ -508,7 +516,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const today = new Date().toISOString().slice(0, 10)
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10)
     const limitKey = `ai:limit:${userIdentifier}:${today}`
     const currentCount = ((await cache.get(limitKey)) as number) || 0
 
@@ -519,7 +527,7 @@ export async function POST(req: NextRequest) {
     const messenger = aiSettings?.messengerLink || 'https://m.me/uniqueteachingmethod'
     const limitReachedMessage =
       aiSettings?.limitReachedMessage ||
-      'মিউ 🐾 আজ তোমার প্রশ্ন করার দৈনিক কোটা শেষ হয়ে গেছে! আগামীকাল (00:00 UTC) আবার চেষ্টা করো ❤️'
+      'আজকের ২০টি প্রশ্নের দৈনিক কোটা শেষ হয়ে গেছে! আগামীকাল (রাত ১২টার পর) আবার নতুন করে প্রশ্ন করতে পারবে।'
 
     if (!isAdmin && currentCount >= dailyLimit) {
       return NextResponse.json(
@@ -532,9 +540,7 @@ export async function POST(req: NextRequest) {
           isAdmin: false,
           unlimited: false,
           isPaidEnrolled,
-          reply: isPaidEnrolled
-            ? limitReachedMessage
-            : `ফ্রি অ্যাকাউন্টে দৈনিক সর্বোচ্চ ${dailyLimit}টি প্রশ্ন করা যায়। দৈনিক ২০টি প্রশ্ন করতে যেকোনো পেইড কোর্সে ভর্তি হও!`,
+          reply: limitReachedMessage,
           contacts: {
             whatsapp,
             messenger,
@@ -606,32 +612,12 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 })
         }
 
-        if (!isAdmin && (activeSessionDoc.isLocked || Number(activeSessionDoc.userMessageCount || 0) >= MAX_MESSAGES_PER_CHAT)) {
-          return NextResponse.json(
-            {
-              success: false,
-              chatLocked: true,
-              error: 'এই চ্যাটে ৫টি মেসেজ সম্পন্ন হয়েছে। নতুন টপিকে আলোচনা করতে "নতুন চ্যাট" শুরু করুন।',
-            },
-            { status: 429 }
-          )
-        }
-
         if (Array.isArray(activeSessionDoc.messages) && activeSessionDoc.messages.length > 0) {
           history = activeSessionDoc.messages.slice(-8).map((m: any) => ({
             role: m.role === 'user' ? 'user' : 'model',
             text: String(m.content || ''),
           }))
         }
-      } else if (!isAdmin && dailySessionsUsed >= DAILY_SESSIONS_LIMIT) {
-        return NextResponse.json(
-          {
-            success: false,
-            limitReached: true,
-            error: `আজকের ${DAILY_SESSIONS_LIMIT}টি নতুন চ্যাট পেজের সীমা শেষ হয়েছে। পুরনো চ্যাটে বাকি মেসেজ করতে পারেন অথবা আগামীকাল চেষ্টা করুন।`,
-          },
-          { status: 429 }
-        )
       }
     }
 
@@ -669,7 +655,7 @@ export async function POST(req: NextRequest) {
       const prevMsgs = Array.isArray(activeSessionDoc?.messages) ? activeSessionDoc.messages : []
       const nextMsgs = [...prevMsgs, newUserMsg, newAssistantMsg]
       const nextCount = Number(activeSessionDoc?.userMessageCount || 0) + 1
-      const locked = !isAdmin && nextCount >= MAX_MESSAGES_PER_CHAT
+      const locked = false
       const titleText =
         activeSessionDoc?.title ||
         userMessage.replace(/\s+/g, ' ').slice(0, 48) ||
@@ -716,11 +702,11 @@ export async function POST(req: NextRequest) {
         sessionId: String(savedDoc.id),
         sessionTitle: String(savedDoc.title || titleText),
         userMessageCount: nextCount,
-        maxMessagesPerChat: isAdmin ? null : MAX_MESSAGES_PER_CHAT,
-        isLocked: locked,
+        maxMessagesPerChat: null,
+        isLocked: false,
         dailySessionsUsed: nextSessionsUsed,
-        dailySessionsLimit: isAdmin ? null : DAILY_SESSIONS_LIMIT,
-        dailySessionsRemaining: isAdmin ? null : Math.max(0, DAILY_SESSIONS_LIMIT - nextSessionsUsed),
+        dailySessionsLimit: null,
+        dailySessionsRemaining: null,
         imagesRemaining: isAdmin ? null : Math.max(0, DAILY_IMAGES_LIMIT - nextImagesUsed),
         imagesLimit: isAdmin ? null : DAILY_IMAGES_LIMIT,
       }
@@ -1005,7 +991,7 @@ export async function POST(req: NextRequest) {
           type: 'OBJECT',
           properties: {
             query: { type: 'STRING', description: 'Topic or board question query' },
-            subject: { type: 'STRING', description: 'Optional subject key: physics, chemistry, math, higher_math' },
+            subject: { type: 'STRING', description: 'Optional subject key: physics, chemistry, math, higher_math, biology, bgs, ict, bangla_sahitya' },
             chapter: { type: 'NUMBER', description: 'Optional chapter number' },
           },
           required: ['query'],

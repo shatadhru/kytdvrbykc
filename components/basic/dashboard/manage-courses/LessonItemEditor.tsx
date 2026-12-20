@@ -72,6 +72,8 @@ export function LessonItemEditor({
   const slideUrl = getMediaUrl(lesson.classSlide, lesson.classSlideUrl)
   const noteId = getMediaId(lesson.classNote)
   const noteUrl = getMediaUrl(lesson.classNote, lesson.classNoteUrl)
+  const qbId = getMediaId(lesson.questionBank)
+  const qbUrl = getMediaUrl(lesson.questionBank, lesson.questionBankUrl)
 
   const updateField = <K extends keyof LessonItem>(key: K, value: LessonItem[K]) => {
     onChange({ ...lesson, [key]: value })
@@ -350,6 +352,21 @@ export function LessonItemEditor({
               }
               onUrlChange={(url) => updateField("classNoteUrl", url)}
               onClear={() => onChange({ ...lesson, classNote: null, classNoteUrl: "" })}
+            />
+
+            <MediaUploadField
+              label="প্রশ্নব্যাঙ্ক Download (PDF / Drive লিংক — না দিলে শিক্ষার্থীদের দেখাবে না)"
+              accept=".pdf,.doc,.docx,application/pdf"
+              mode="document"
+              mediaId={qbId}
+              url={qbUrl}
+              altHint={`${lesson.lessonTitle || "Lesson"} question bank`}
+              placeholder="প্রশ্নব্যাঙ্ক PDF লিংক বা ফাইল আপলোড করুন (ঐচ্ছিক)..."
+              onUploaded={({ id, url }) =>
+                onChange({ ...lesson, questionBank: id, questionBankUrl: url })
+              }
+              onUrlChange={(url) => updateField("questionBankUrl", url)}
+              onClear={() => onChange({ ...lesson, questionBank: null, questionBankUrl: "" })}
             />
           </div>
 

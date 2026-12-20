@@ -16,6 +16,10 @@ import {
   FileCheck2,
   Globe,
   FileEdit,
+  Image as ImageIcon,
+  AlertTriangle,
+  CheckCircle2,
+  Layers,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -31,6 +35,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  SafeCourseContent,
+  ZoomableImage,
+  validateLatexInText,
+} from "@/components/basic/courses/SafeCourseContent"
 import { AnswerScriptGrader } from "@/components/basic/exams-v2/AnswerScriptGrader"
 import {
   ALL_BOARD_CODES,
@@ -49,8 +58,13 @@ interface QuestionDoc {
   boards?: string[]
   year?: number
   rawSourceTags?: string
+  stimulus?: string
   questionText: string
-  cqParts?: Array<{ label: string; marks: number }>
+  options?: { a?: string; b?: string; c?: string; d?: string }
+  correctOption?: string
+  explanation?: string
+  cqParts?: Array<{ label: string; marks: number; text?: string }>
+  images?: Array<{ url: string; caption?: string }>
 }
 
 interface AdminExamDoc {
@@ -69,6 +83,15 @@ interface AdminExamDoc {
 
 export default function AdminManageExamsPage() {
   const [activeTab, setActiveTab] = useState("builder")
+
+  // Support direct link /dashboard/manage-exams?tab=grading from /dashboard sidebar
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const tabParam = new URLSearchParams(window.location.search).get("tab")
+    if (tabParam && ["builder", "exams", "add-question", "checker", "grading"].includes(tabParam)) {
+      setActiveTab(tabParam)
+    }
+  }, [])
 
   // Exams list state
   const [exams, setExams] = useState<AdminExamDoc[]>([])
@@ -96,6 +119,9 @@ export default function AdminManageExamsPage() {
   const [qSubject, setQSubject] = useState<string>("chemistry")
   const [qChapter, setQChapter] = useState<string>("all")
   const [qType, setQType] = useState<string>("all")
+  const [qHasImage, setQHasImage] = useState<string>("all")
+  const [qHasLatex, setQHasLatex] = useState<string>("all")
+  const [qYear, setQYear] = useState<string>("")
   const [selectedBoards, setSelectedBoards] = useState<ExamBoardCode[]>([...ALL_BOARD_CODES])
   const [qSearch, setQSearch] = useState("")
   const [qPage, setQPage] = useState(1)
@@ -104,6 +130,12 @@ export default function AdminManageExamsPage() {
   const [loadingQuestions, setLoadingQuestions] = useState(false)
   const [selectedQMap, setSelectedQMap] = useState<Record<string, QuestionDoc>>({})
   const [randomCount, setRandomCount] = useState<number>(10)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkMoveSubject, setBulkMoveSubject] = useState<string>("keep")
+  const [bulkMoveChapter, setBulkMoveChapter] = useState<string>("")
+  const [bulkImportRaw, setBulkImportRaw] = useState<string>("")
+  const [bulkImporting, setBulkImporting] = useState(false)
+  const [checkerFilter, setCheckerFilter] = useState<"all" | "issues" | "images">("issues")
 
   // Manual question creator state
   const [mqType, setMqType] = useState<"mcq" | "cq">("mcq")
@@ -153,6 +185,9 @@ export default function AdminManageExamsPage() {
       if (qSubject !== "all") sp.set("subject", qSubject)
       if (qChapter !== "all") sp.set("chapter", qChapter)
       if (qType !== "all") sp.set("type", qType)
+      if (qHasImage !== "all") sp.set("hasImage", qHasImage)
+      if (qHasLatex !== "all") sp.set("hasLatex", qHasLatex)
+      if (qYear.trim()) sp.set("year", qYear.trim())
       if (selectedBoards.length > 0 && selectedBoards.length < ALL_BOARD_CODES.length) {
         sp.set("boards", selectedBoards.join(","))
       }
@@ -167,7 +202,7 @@ export default function AdminManageExamsPage() {
     } finally {
       setLoadingQuestions(false)
     }
-  }, [qSubject, qChapter, qType, selectedBoards, qSearch, qPage])
+  }, [qSubject, qChapter, qType, qHasImage, qHasLatex, qYear, selectedBoards, qSearch, qPage])
 
   useEffect(() => {
     fetchExams()
@@ -373,6 +408,187 @@ export default function AdminManageExamsPage() {
     }
   }
 
+  const toggleSelectAllOnPage = () => {
+    const allSelected = questions.length > 0 && questions.every((q) => Boolean(selectedQMap[q.id]))
+    setSelectedQMap((prev) => {
+      const next = { ...prev }
+      if (allSelected) {
+        for (const q of questions) delete next[q.id]
+      } else {
+        for (const q of questions) next[q.id] = q
+      }
+      return next
+    })
+  }
+
+  const handleBulkDeleteSelected = async () => {
+    const ids = Object.keys(selectedQMap)
+    if (ids.length === 0) return
+    if (!window.confirm(`নির্বাচিত ${ids.length}টি প্রশ্ন স্থায়ীভাবে মুছে ফেলবেন?`)) return
+    setBulkBusy(true)
+    try {
+      const res = await fetch("/api/admin/exams/questions", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || !d?.success) {
+        toast.error(d?.error || "বাল্ক ডিলিট ব্যর্থ।")
+        return
+      }
+      toast.success(`${d.deletedCount}টি প্রশ্ন মুছে ফেলা হয়েছে।`)
+      setSelectedQMap({})
+      fetchQuestions()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const handleBulkUpdateSelected = async () => {
+    const ids = Object.keys(selectedQMap)
+    if (ids.length === 0) return
+    if (bulkMoveSubject === "keep" && !bulkMoveChapter.trim()) {
+      toast.error("বাল্ক আপডেটের জন্য নতুন বিষয় বা অধ্যায় দিন।")
+      return
+    }
+    setBulkBusy(true)
+    try {
+      const res = await fetch("/api/admin/exams/questions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids,
+          subject: bulkMoveSubject !== "keep" ? bulkMoveSubject : undefined,
+          chapterNumber: bulkMoveChapter.trim() ? Number(bulkMoveChapter) : undefined,
+        }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || !d?.success) {
+        toast.error(d?.error || "বাল্ক আপডেট ব্যর্থ।")
+        return
+      }
+      toast.success(`${d.updatedCount}টি প্রশ্ন আপডেট হয়েছে।`)
+      setBulkMoveChapter("")
+      setBulkMoveSubject("keep")
+      fetchQuestions()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const parsedBulkPreview = useMemo(() => {
+    const raw = bulkImportRaw.trim()
+    if (!raw) return [] as Array<{ item: any; issues: string[] }>
+    let items: any[] = []
+    if (raw.startsWith("[")) {
+      try {
+        const arr = JSON.parse(raw)
+        if (Array.isArray(arr)) items = arr
+      } catch {
+        return [{ item: null, issues: ["JSON ফরম্যাট সঠিক নয়।"] }]
+      }
+    } else {
+      // Pipe-separated quick format: Question | Opt A | Opt B | Opt C | Opt D | Correct(a/b/c/d) | Explanation
+      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+      items = lines.map((line) => {
+        const cols = line.split("|").map((c) => c.trim())
+        return {
+          type: "mcq",
+          subject: mqSubject,
+          chapterNumber: mqChapter,
+          boards: mqBoards,
+          year: mqYear ? Number(mqYear) : undefined,
+          questionText: cols[0] || "",
+          options: { a: cols[1] || "", b: cols[2] || "", c: cols[3] || "", d: cols[4] || "" },
+          correctOption: (cols[5] || "a").toLowerCase(),
+          explanation: cols[6] || "",
+        }
+      })
+    }
+
+    const seen = new Set<string>()
+    return items.slice(0, 200).map((it) => {
+      const issues: string[] = []
+      const qt = String(it?.questionText || "").trim()
+      if (!qt) issues.push("প্রশ্ন খালি")
+      const key = qt.toLowerCase().replace(/\s+/g, " ")
+      if (key && seen.has(key)) issues.push("ডুপ্লিকেট")
+      if (key) seen.add(key)
+
+      const ltx = validateLatexInText(`${qt} ${it?.stimulus || ""} ${it?.options?.a || ""} ${it?.options?.b || ""} ${it?.options?.c || ""} ${it?.options?.d || ""}`)
+      if (!ltx.valid) issues.push(`LaTeX ত্রুটি: ${ltx.errors[0]}`)
+
+      if ((it?.type || "mcq") === "mcq") {
+        if (!["a", "b", "c", "d"].includes(String(it?.correctOption || "").toLowerCase())) {
+          issues.push("সঠিক উত্তর (a/b/c/d) নেই")
+        }
+        if (!it?.options?.a || !it?.options?.b) issues.push("কমপক্ষে ক ও খ বিকল্প দিন")
+      }
+      return { item: { subject: mqSubject, chapterNumber: mqChapter, boards: mqBoards, ...it }, issues }
+    })
+  }, [bulkImportRaw, mqSubject, mqChapter, mqBoards, mqYear])
+
+  const handleBulkImportSave = async () => {
+    const validItems = parsedBulkPreview.filter((r) => r.item && r.issues.length === 0).map((r) => r.item)
+    if (validItems.length === 0) {
+      toast.error("সেভ করার মতো কোনো ত্রুটিমুক্ত প্রশ্ন নেই।")
+      return
+    }
+    setBulkImporting(true)
+    try {
+      const res = await fetch("/api/admin/exams/questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bulk: true, items: validItems }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || !d?.success) {
+        toast.error(d?.error || "বাল্ক ইমপোর্ট ব্যর্থ।")
+        return
+      }
+      toast.success(`${d.createdCount}টি প্রশ্ন বাল্ক ইমপোর্ট হয়েছে!`)
+      setBulkImportRaw("")
+      fetchQuestions()
+    } finally {
+      setBulkImporting(false)
+    }
+  }
+
+  // O(N) Question Bank Health Checker (LaTeX + Duplicate + Options + Images)
+  const checkedQuestions = useMemo(() => {
+    const seenText = new Set<string>()
+    return questions.map((q) => {
+      const issues: string[] = []
+      const norm = (q.questionText || "").toLowerCase().replace(/\s+/g, " ").trim()
+      if (norm && seenText.has(norm)) issues.push("ডুপ্লিকেট প্রশ্ন")
+      if (norm) seenText.add(norm)
+
+      const combined = [
+        q.stimulus || "",
+        q.questionText || "",
+        q.options?.a || "",
+        q.options?.b || "",
+        q.options?.c || "",
+        q.options?.d || "",
+      ].join(" ")
+      const ltx = validateLatexInText(combined)
+      if (!ltx.valid) issues.push(`LaTeX ত্রুটি: ${ltx.errors[0]}`)
+
+      if (q.type === "mcq") {
+        if (!["a", "b", "c", "d"].includes(String(q.correctOption || "").toLowerCase())) {
+          issues.push("সঠিক উত্তর নির্ধারিত নয়")
+        }
+        const optCount = [q.options?.a, q.options?.b, q.options?.c, q.options?.d].filter((x) => x && x.trim()).length
+        if (optCount < 4) issues.push(`বিকল্প কম (${optCount}/4)`)
+      }
+
+      const inlineImgMatches = (combined.match(/!\[[^\]]*\]\(([^)]+)\)/g) || []).length
+      const totalImages = (q.images?.length || 0) + inlineImgMatches
+      return { q, issues, totalImages }
+    })
+  }, [questions])
+
   const pendingReviewsTotal = exams.reduce((s, e) => s + (e.pendingReviewCount || 0), 0)
 
   return (
@@ -408,13 +624,16 @@ export default function AdminManageExamsPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
         <TabsList className="flex flex-wrap h-auto gap-1 w-fit">
-          <TabsTrigger value="builder">নতুন পরীক্ষা তৈরি</TabsTrigger>
+          <TabsTrigger value="builder">নতুন পরীক্ষা ও প্রশ্ন বাছাই</TabsTrigger>
           <TabsTrigger value="exams">
             সব পরীক্ষা ({exams.length})
           </TabsTrigger>
-          <TabsTrigger value="add-question">প্রশ্নব্যাংকে প্রশ্ন যোগ</TabsTrigger>
+          <TabsTrigger value="add-question">প্রশ্ন মেকার ও বাল্ক ইমপোর্ট</TabsTrigger>
+          <TabsTrigger value="checker">
+            প্রশ্ন চেকার ও ছবি ({checkedQuestions.filter((c) => c.issues.length > 0).length})
+          </TabsTrigger>
           <TabsTrigger value="grading">
-            খাতা কাটা {pendingReviewsTotal > 0 ? `(${pendingReviewsTotal})` : ""}
+            CQ খাতা কাটা {pendingReviewsTotal > 0 ? `(${pendingReviewsTotal})` : ""}
           </TabsTrigger>
         </TabsList>
 
@@ -641,8 +860,8 @@ export default function AdminManageExamsPage() {
                 )}
               </div>
 
-              {/* Subject / Chapter / Type / Search */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              {/* Subject / Chapter / Type / Image / LaTeX / Year / Search */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 <Select
                   value={qSubject}
                   onValueChange={(v) => {
@@ -687,9 +906,41 @@ export default function AdminManageExamsPage() {
                 >
                   <SelectTrigger aria-label="প্রশ্নের ধরন" className="h-9 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">MCQ + CQ সব</SelectItem>
+                    <SelectItem value="all">MCQ + CQ</SelectItem>
                     <SelectItem value="mcq">শুধু MCQ</SelectItem>
                     <SelectItem value="cq">শুধু CQ</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={qHasImage}
+                  onValueChange={(v) => {
+                    if (!v) return
+                    setQHasImage(v)
+                    setQPage(1)
+                  }}
+                >
+                  <SelectTrigger aria-label="ছবি ফিল্টার" className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">সব (ছবিসহ/ছাড়া)</SelectItem>
+                    <SelectItem value="yes">শুধু ছবিযুক্ত প্রশ্ন</SelectItem>
+                    <SelectItem value="no">ছবি ছাড়া প্রশ্ন</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={qHasLatex}
+                  onValueChange={(v) => {
+                    if (!v) return
+                    setQHasLatex(v)
+                    setQPage(1)
+                  }}
+                >
+                  <SelectTrigger aria-label="LaTeX ফিল্টার" className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">সব ফরম্যাট</SelectItem>
+                    <SelectItem value="yes">LaTeX সমীকরণযুক্ত</SelectItem>
+                    <SelectItem value="no">LaTeX ছাড়া</SelectItem>
                   </SelectContent>
                 </Select>
 
@@ -701,11 +952,81 @@ export default function AdminManageExamsPage() {
                       setQSearch(e.target.value)
                       setQPage(1)
                     }}
-                    placeholder="প্রশ্ন বা টপিক খুঁজুন..."
+                    placeholder="খুঁজুন..."
                     aria-label="প্রশ্ন খুঁজুন"
                     className="h-9 pl-8 text-xs"
                   />
                 </div>
+              </div>
+
+              {/* Bulk Selection & Operations Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={toggleSelectAllOnPage}
+                    className="h-7 px-2.5 text-[11px] gap-1"
+                  >
+                    <Layers className="size-3" />
+                    <span>এই পাতার সব সিলেক্ট</span>
+                  </Button>
+                  <Input
+                    type="number"
+                    value={qYear}
+                    onChange={(e) => {
+                      setQYear(e.target.value)
+                      setQPage(1)
+                    }}
+                    placeholder="সাল (যেমন 2024)"
+                    aria-label="বোর্ড সাল ফিল্টার"
+                    className="h-7 w-28 text-[11px]"
+                  />
+                </div>
+                {selectedSummary.total > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Select value={bulkMoveSubject} onValueChange={(v) => v && setBulkMoveSubject(v)}>
+                      <SelectTrigger className="h-7 w-36 text-[11px]"><SelectValue placeholder="বিষয় পরিবর্তন" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="keep">বিষয় অপরিবর্তিত</SelectItem>
+                        {EXAM_SUBJECTS.map((s) => (
+                          <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={bulkMoveChapter}
+                      onChange={(e) => setBulkMoveChapter(e.target.value)}
+                      placeholder="অধ্যায় নং"
+                      className="h-7 w-20 text-[11px]"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={bulkBusy}
+                      onClick={handleBulkUpdateSelected}
+                      className="h-7 px-2.5 text-[11px]"
+                    >
+                      বাল্ক আপডেট ({selectedSummary.total})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={bulkBusy}
+                      onClick={handleBulkDeleteSelected}
+                      className="h-7 px-2.5 text-[11px] gap-1"
+                    >
+                      <Trash2 className="size-3" />
+                      বাল্ক ডিলিট
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {/* Default All-Boards Multi-select Chips */}
@@ -798,9 +1119,22 @@ export default function AdminManageExamsPage() {
                                 <span className="text-[11px] text-primary font-medium">{q.rawSourceTags}</span>
                               )}
                             </div>
-                            <p className="text-xs text-foreground line-clamp-2 leading-relaxed">
-                              {q.questionText}
-                            </p>
+                            <div className="text-xs text-foreground leading-relaxed">
+                              <SafeCourseContent content={q.questionText} className="text-xs text-foreground" />
+                            </div>
+                            {Array.isArray(q.images) && q.images.length > 0 && (
+                              <div className="flex flex-wrap gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
+                                {q.images.map((im, imIdx) => (
+                                  <ZoomableImage
+                                    key={`${im.url}-${imIdx}`}
+                                    src={im.url}
+                                    alt={im.caption || "প্রশ্নের চিত্র"}
+                                    caption={im.caption}
+                                    maxHeightClass="max-h-20"
+                                  />
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </button>
                       </li>
@@ -1112,7 +1446,242 @@ export default function AdminManageExamsPage() {
               {savingQuestion ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
               <span>প্রশ্নব্যাংকে সেভ করুন</span>
             </Button>
+
+            {/* Live LaTeX & Image Preview */}
+            {(mqText.trim() || mqStimulus.trim()) && (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-2">
+                <p className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                  লাইভ LaTeX ও চিত্র প্রিভিউ:
+                </p>
+                {mqStimulus.trim() && <SafeCourseContent content={mqStimulus} className="text-xs text-foreground" />}
+                {mqText.trim() && <SafeCourseContent content={mqText} className="text-sm text-foreground font-medium" />}
+                {mqType === "mcq" && (mqOptA || mqOptB || mqOptC || mqOptD) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
+                    {[
+                      { k: "ক", v: mqOptA, id: "a" },
+                      { k: "খ", v: mqOptB, id: "b" },
+                      { k: "গ", v: mqOptC, id: "c" },
+                      { k: "ঘ", v: mqOptD, id: "d" },
+                    ].map(
+                      (o) =>
+                        o.v && (
+                          <div
+                            key={o.id}
+                            className={`rounded-lg border px-2.5 py-1.5 ${
+                              mqCorrect === o.id ? "border-emerald-500 bg-emerald-500/10" : "border-border bg-background"
+                            }`}
+                          >
+                            <span className="font-bold mr-1">({o.k})</span>
+                            <SafeCourseContent content={o.v} className="inline text-xs text-foreground" />
+                          </div>
+                        ),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </form>
+
+          {/* Bulk Question Importer */}
+          <section className="mt-6 max-w-4xl rounded-2xl border border-border bg-card p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-foreground">বাল্ক প্রশ্ন ইমপোর্ট (JSON বা পাইপ ফরম্যাট)</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  প্রতি লাইনে <code>প্রশ্ন | ক | খ | গ | ঘ | সঠিক(a/b/c/d) | ব্যাখ্যা</code> অথবা JSON অ্যারে পেস্ট করুন। স্বয়ংক্রিয়ভাবে LaTeX ও ডুপ্লিকেট চেক হবে।
+                </p>
+              </div>
+              {parsedBulkPreview.length > 0 && (
+                <Badge variant="outline" className="text-xs tabular-nums">
+                  মোট: {parsedBulkPreview.length} · সঠিক: {parsedBulkPreview.filter((p) => p.issues.length === 0).length}
+                </Badge>
+              )}
+            </div>
+
+            <Textarea
+              rows={6}
+              value={bulkImportRaw}
+              onChange={(e) => setBulkImportRaw(e.target.value)}
+              placeholder={"$F = ma$ কোন সূত্র? | ১ম সূত্র | ২য় সূত্র | ৩য় সূত্র | মহাকর্ষ | b | নিউটনের ২য় সূত্র\nপানির সংকেত কোনটি? | $H_2O$ | $CO_2$ | $O_2$ | $NaCl$ | a | পানির সংকেত H2O"}
+              className="font-mono text-xs"
+            />
+
+            {parsedBulkPreview.length > 0 && (
+              <div className="space-y-2 max-h-72 overflow-y-auto rounded-xl border border-border p-3 bg-muted/20">
+                {parsedBulkPreview.slice(0, 25).map((row, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-lg border p-2.5 text-xs space-y-1 ${
+                      row.issues.length > 0 ? "border-destructive/50 bg-destructive/5" : "border-emerald-500/30 bg-background"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">#{idx + 1}</span>
+                      {row.issues.length > 0 ? (
+                        <span className="text-destructive font-semibold">{row.issues.join(" · ")}</span>
+                      ) : (
+                        <span className="text-emerald-600 font-semibold inline-flex items-center gap-1">
+                          <CheckCircle2 className="size-3" /> প্রস্তুত
+                        </span>
+                      )}
+                    </div>
+                    {row.item?.questionText && (
+                      <SafeCourseContent content={row.item.questionText} className="text-xs text-foreground" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <Button
+              type="button"
+              disabled={bulkImporting || parsedBulkPreview.filter((p) => p.issues.length === 0).length === 0}
+              onClick={handleBulkImportSave}
+              className="min-h-10 gap-1.5 font-semibold"
+            >
+              {bulkImporting ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+              <span>
+                ত্রুটিমুক্ত {parsedBulkPreview.filter((p) => p.issues.length === 0).length}টি প্রশ্ন বাল্ক সেভ করুন
+              </span>
+            </Button>
+          </section>
+        </TabsContent>
+
+        {/* TAB 5: QUESTION CHECKER & IMAGE INSPECTOR */}
+        <TabsContent value="checker" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={checkerFilter === "issues" ? "default" : "outline"}
+                onClick={() => setCheckerFilter("issues")}
+                className="h-9 text-xs gap-1.5"
+              >
+                <AlertTriangle className="size-3.5" />
+                <span>ত্রুটিযুক্ত প্রশ্ন ({checkedQuestions.filter((c) => c.issues.length > 0).length})</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={checkerFilter === "images" ? "default" : "outline"}
+                onClick={() => {
+                  setCheckerFilter("images")
+                  setQHasImage("yes")
+                }}
+                className="h-9 text-xs gap-1.5"
+              >
+                <ImageIcon className="size-3.5" />
+                <span>শুধু ছবিযুক্ত প্রশ্ন ({checkedQuestions.filter((c) => c.totalImages > 0).length})</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={checkerFilter === "all" ? "default" : "outline"}
+                onClick={() => {
+                  setCheckerFilter("all")
+                  setQHasImage("all")
+                }}
+                className="h-9 text-xs"
+              >
+                সব প্রশ্ন ({checkedQuestions.length})
+              </Button>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              ছবিতে ক্লিক করলে বড় করে (Zoom) দেখা যাবে
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {checkedQuestions
+              .filter((row) =>
+                checkerFilter === "issues"
+                  ? row.issues.length > 0
+                  : checkerFilter === "images"
+                  ? row.totalImages > 0
+                  : true,
+              )
+              .map(({ q, issues, totalImages }) => (
+                <div
+                  key={q.id}
+                  className={`rounded-xl border p-4 space-y-2.5 bg-card ${
+                    issues.length > 0 ? "border-rose-500/50" : "border-border"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={q.type === "cq" ? "default" : "secondary"} className="text-[10px]">
+                        {q.type.toUpperCase()}
+                      </Badge>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {EXAM_SUBJECT_MAP[q.subject] || q.subject} · অধ্যায় {q.chapterNumber}
+                      </span>
+                      {totalImages > 0 && (
+                        <Badge variant="outline" className="text-[10px] gap-1">
+                          <ImageIcon className="size-3" /> {totalImages} ছবি
+                        </Badge>
+                      )}
+                    </div>
+                    {issues.length > 0 ? (
+                      <Badge variant="destructive" className="text-[10px]">
+                        {issues.length} ত্রুটি
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-600">
+                        সঠিক
+                      </Badge>
+                    )}
+                  </div>
+
+                  {issues.length > 0 && (
+                    <div className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      {issues.join(" • ")}
+                    </div>
+                  )}
+
+                  {q.stimulus && (
+                    <div className="rounded-lg bg-muted/40 p-2.5 text-xs">
+                      <SafeCourseContent content={q.stimulus} className="text-xs text-foreground" />
+                    </div>
+                  )}
+
+                  <SafeCourseContent content={q.questionText} className="text-sm text-foreground font-medium" />
+
+                  {Array.isArray(q.images) && q.images.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {q.images.map((im, i) => (
+                        <ZoomableImage
+                          key={`${im.url}-${i}`}
+                          src={im.url}
+                          alt={im.caption || "প্রশ্নের চিত্র"}
+                          caption={im.caption}
+                          maxHeightClass="max-h-36"
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {q.type === "mcq" && q.options && (
+                    <div className="grid grid-cols-2 gap-1.5 text-xs pt-1">
+                      {(["a", "b", "c", "d"] as const).map((optKey) =>
+                        q.options?.[optKey] ? (
+                          <div
+                            key={optKey}
+                            className={`rounded-md border px-2 py-1 ${
+                              q.correctOption === optKey
+                                ? "border-emerald-500/50 bg-emerald-500/10 font-semibold"
+                                : "border-border bg-background"
+                            }`}
+                          >
+                            <SafeCourseContent content={`${optKey.toUpperCase()}) ${q.options[optKey]}`} className="text-xs text-foreground" />
+                          </div>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+          </div>
         </TabsContent>
 
         {/* TAB 4: EMBEDDED SCRIPT GRADER */}

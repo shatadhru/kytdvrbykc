@@ -15,7 +15,26 @@ export async function GET(req: NextRequest) {
 
     const examsRes = await payload.find({
       collection: 'exams' as any,
-      where: isStaff ? {} : { status: { equals: 'published' } },
+      where: isStaff
+        ? {
+            or: [
+              { ownerStudent: { exists: false } },
+              { ownerStudent: { equals: null } },
+              { ownerStudent: { equals: user.id } },
+            ],
+          }
+        : {
+            and: [
+              { status: { equals: 'published' } },
+              {
+                or: [
+                  { ownerStudent: { exists: false } },
+                  { ownerStudent: { equals: null } },
+                  { ownerStudent: { equals: user.id } },
+                ],
+              },
+            ],
+          },
       sort: '-startAt,-createdAt',
       limit: 60,
       depth: 1,
@@ -67,6 +86,8 @@ export async function GET(req: NextRequest) {
         description: ex.description || '',
         kind: ex.kind || 'daily',
         subject: ex.subject || 'chemistry',
+        subjectName: ex.subjectName || '',
+        isSelfPractice: Boolean(ex.ownerStudent),
         chapterNumber: ex.chapterNumber ?? null,
         durationMinutes: Number(ex.durationMinutes || 30),
         startAt: ex.startAt || null,

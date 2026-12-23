@@ -15,7 +15,9 @@ import {
   FileText,
   Presentation,
   ExternalLink,
+  Eye,
   Flag,
+  HelpCircle,
   MoreVertical,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -37,6 +39,10 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { LessonCommentsSection } from './LessonCommentsSection'
 import LessonReportModal from './LessonReportModal'
 import { getDownloadUrl } from '@/payload/utils/download'
+import {
+  ClassMaterialPreviewDialog,
+  type PreviewableMaterial,
+} from './ClassMaterialPreviewDialog'
 
 export interface QuranVerseData {
   surah: string
@@ -57,8 +63,10 @@ export interface ClassroomClassItem {
   videoHash?: string | null
   classSlideUrl?: string | null
   classNoteUrl?: string | null
+  questionBankUrl?: string | null
   classSlideName?: string | null
   classNoteName?: string | null
+  questionBankName?: string | null
   hasSlide?: boolean
   hasNote?: boolean
   isEnrolled?: boolean
@@ -146,6 +154,17 @@ export default function ClassroomView({
 
   // Lesson Report modal state
   const [reportModalOpen, setReportModalOpen] = useState(false)
+  const [previewMaterial, setPreviewMaterial] = useState<PreviewableMaterial | null>(null)
+
+  const buildQuestionBankHref = (cls: ClassroomClassItem | undefined) => {
+    const sp = new URLSearchParams({ tab: 'chapter' })
+    if (cls?.subjectSlug) sp.set('subject', cls.subjectSlug)
+    const chSource = `${cls?.moduleName || ''} ${cls?.title || ''}`
+    const enDigits = chSource.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+    const chMatch = enDigits.match(/(?:অধ্যায়|অধ্যায়|chapter|ch\.?)\s*[-:ঃ.]*\s*(\d{1,2})/i)
+    if (chMatch) sp.set('chapter', chMatch[1])
+    return `/dashboard/exams?${sp.toString()}`
+  }
 
   // Automatically check verse for current default lesson on initial load
   useEffect(() => {
@@ -645,49 +664,80 @@ export default function ClassroomView({
                       <Progress value={completionPercent} className="h-1.5 bg-muted" />
                     </div>
 
-                    {/* Lecture Resources */}
-                    {(currentClass?.classSlideUrl || currentClass?.classNoteUrl) && (
-                      <div className="mt-3 pt-3 border-t border-border flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 mr-1">
-                          <BookOpen className="size-3.5 text-primary" />
-                          লেকচার রিসোর্স:
-                        </span>
-                        {currentClass?.classSlideUrl && (
-                          <Button
-                            asChild
-                            variant="outline"
-                            size="sm"
-                            className="h-7 text-xs font-medium gap-1 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50"
-                          >
-                            <a
-                              href={getDownloadUrl(currentClass.classSlideUrl, currentClass.classSlideName || 'Class-Slide')}
-                              download={currentClass.classSlideName || 'Class-Slide.pptx'}
-                            >
-                              <Presentation className="size-3 text-orange-500" />
-                              <span>স্লাইড</span>
-                              <Download className="size-2.5 ml-0.5 opacity-70" />
-                            </a>
-                          </Button>
-                        )}
-                        {currentClass?.classNoteUrl && (
-                          <Button
-                            asChild
-                            variant="outline"
-                            size="sm"
-                            className="h-7 text-xs font-medium gap-1 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 hover:border-blue-500/50"
-                          >
-                            <a
-                              href={getDownloadUrl(currentClass.classNoteUrl, currentClass.classNoteName || 'Class-Note')}
-                              download={currentClass.classNoteName || 'Class-Note.pdf'}
-                            >
-                              <FileText className="size-3 text-blue-500" />
-                              <span>নোট</span>
-                              <Download className="size-2.5 ml-0.5 opacity-70" />
-                            </a>
-                          </Button>
-                        )}
-                      </div>
-                    )}
+                    {/* Lecture Resources + Always-On প্রশ্নব্যাঙ্ক Button (Mobile) */}
+                    <div className="mt-3 pt-3 border-t border-border flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 mr-1">
+                        <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
+                        লেকচার রিসোর্স:
+                      </span>
+                      {currentClass?.classSlideUrl && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPreviewMaterial({
+                              title: `${currentClass.title} — ক্লাস স্লাইড`,
+                              url: currentClass.classSlideUrl!,
+                              fileName: currentClass.classSlideName || 'Class-Slide',
+                            })
+                          }
+                          className="min-h-9 text-xs font-medium gap-1.5 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10"
+                        >
+                          <Presentation className="size-3.5 text-orange-500" aria-hidden="true" />
+                          <span>স্লাইড</span>
+                          <Eye className="size-3 opacity-75" aria-hidden="true" />
+                        </Button>
+                      )}
+                      {currentClass?.classNoteUrl && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPreviewMaterial({
+                              title: `${currentClass.title} — ক্লাস নোট`,
+                              url: currentClass.classNoteUrl!,
+                              fileName: currentClass.classNoteName || 'Class-Note',
+                            })
+                          }
+                          className="min-h-9 text-xs font-medium gap-1.5 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+                        >
+                          <FileText className="size-3.5 text-blue-500" aria-hidden="true" />
+                          <span>নোট</span>
+                          <Eye className="size-3 opacity-75" aria-hidden="true" />
+                        </Button>
+                      )}
+                      {currentClass?.questionBankUrl && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPreviewMaterial({
+                              title: `${currentClass.title} — প্রশ্নব্যাঙ্ক PDF`,
+                              url: currentClass.questionBankUrl!,
+                              fileName: currentClass.questionBankName || 'Question-Bank.pdf',
+                            })
+                          }
+                          className="min-h-9 text-xs font-medium gap-1.5 border-emerald-500/35 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+                        >
+                          <FileText className="size-3.5" aria-hidden="true" />
+                          <span>প্রশ্নব্যাঙ্ক PDF</span>
+                          <Eye className="size-3 opacity-75" aria-hidden="true" />
+                        </Button>
+                      )}
+                      <Button
+                        asChild
+                        size="sm"
+                        className="min-h-9 text-xs font-semibold gap-1.5"
+                      >
+                        <Link href={buildQuestionBankHref(currentClass)}>
+                          <HelpCircle className="size-3.5" aria-hidden="true" />
+                          <span>প্রশ্নব্যাঙ্ক</span>
+                        </Link>
+                      </Button>
+                    </div>
                   </div>
                 </TabsContent>
 
@@ -842,59 +892,84 @@ export default function ClassroomView({
                 {course.description || 'ক্লাসরুমে স্বাগতম। সম্পূর্ণ লেকচারটি মনোযোগ সহকারে দেখুন।'}
               </p>
 
-              {/* Lecture Resources: Slide (pptx) & Note (pptx/pdf/doc) */}
-              {(currentClass?.classSlideUrl || currentClass?.classNoteUrl) && (
-                <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center gap-2.5">
-                  <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 mr-1">
-                    <BookOpen className="size-3.5 text-primary" />
-                    লেকচার রিসোর্স:
-                  </span>
-                  {currentClass?.classSlideUrl && (() => {
-                    const link = getMaterialLink(currentClass.classSlideUrl, currentClass.classSlideName || 'Class-Slide')
-                    return (
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs font-medium gap-1.5 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50"
-                      >
-                        <a
-                          href={link.href}
-                          target={link.external ? '_blank' : undefined}
-                          rel={link.external ? 'noopener noreferrer' : undefined}
-                          download={link.external ? undefined : currentClass.classSlideName || 'Class-Slide.pptx'}
-                        >
-                          <Presentation className="size-3.5 text-orange-500" />
-                          <span>ক্লাস স্লাইড</span>
-                          {link.external ? <ExternalLink className="size-3 ml-0.5 opacity-70" /> : <Download className="size-3 ml-0.5 opacity-70" />}
-                        </a>
-                      </Button>
-                    )
-                  })()}
-                  {currentClass?.classNoteUrl && (() => {
-                    const link = getMaterialLink(currentClass.classNoteUrl, currentClass.classNoteName || 'Class-Note')
-                    return (
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs font-medium gap-1.5 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 hover:border-blue-500/50"
-                      >
-                        <a
-                          href={link.href}
-                          target={link.external ? '_blank' : undefined}
-                          rel={link.external ? 'noopener noreferrer' : undefined}
-                          download={link.external ? undefined : currentClass.classNoteName || 'Class-Note.pdf'}
-                        >
-                          <FileText className="size-3.5 text-blue-500" />
-                          <span>ক্লাস নোট</span>
-                          {link.external ? <ExternalLink className="size-3 ml-0.5 opacity-70" /> : <Download className="size-3 ml-0.5 opacity-70" />}
-                        </a>
-                      </Button>
-                    )
-                  })()}
-                </div>
-              )}
+              {/* Lecture Resources: Slide, Note (with Inline Previewer) + Always-On প্রশ্নব্যাঙ্ক Button */}
+              <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 mr-1">
+                  <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
+                  লেকচার রিসোর্স:
+                </span>
+                {currentClass?.classSlideUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setPreviewMaterial({
+                        title: `${currentClass.title} — ক্লাস স্লাইড`,
+                        url: currentClass.classSlideUrl!,
+                        fileName: currentClass.classSlideName || 'Class-Slide',
+                      })
+                    }
+                    className="min-h-9 text-xs font-medium gap-1.5 border-orange-500/30 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 hover:border-orange-500/50"
+                  >
+                    <Presentation className="size-3.5 text-orange-500" aria-hidden="true" />
+                    <span>ক্লাস স্লাইড</span>
+                    <Eye className="size-3 ml-0.5 opacity-75" aria-hidden="true" />
+                  </Button>
+                )}
+                {currentClass?.classNoteUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setPreviewMaterial({
+                        title: `${currentClass.title} — ক্লাস নোট`,
+                        url: currentClass.classNoteUrl!,
+                        fileName: currentClass.classNoteName || 'Class-Note',
+                      })
+                    }
+                    className="min-h-9 text-xs font-medium gap-1.5 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 hover:border-blue-500/50"
+                  >
+                    <FileText className="size-3.5 text-blue-500" aria-hidden="true" />
+                    <span>ক্লাস নোট</span>
+                    <Eye className="size-3 ml-0.5 opacity-75" aria-hidden="true" />
+                  </Button>
+                )}
+                {currentClass?.questionBankUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setPreviewMaterial({
+                        title: `${currentClass.title} — প্রশ্নব্যাঙ্ক PDF`,
+                        url: currentClass.questionBankUrl!,
+                        fileName: currentClass.questionBankName || 'Question-Bank.pdf',
+                      })
+                    }
+                    className="min-h-9 text-xs font-medium gap-1.5 border-emerald-500/35 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+                  >
+                    <FileText className="size-3.5" aria-hidden="true" />
+                    <span>প্রশ্নব্যাঙ্ক PDF</span>
+                    <Eye className="size-3 ml-0.5 opacity-75" aria-hidden="true" />
+                  </Button>
+                )}
+                <Button
+                  asChild
+                  size="sm"
+                  className="min-h-9 text-xs font-semibold gap-1.5"
+                >
+                  <Link href={buildQuestionBankHref(currentClass)}>
+                    <HelpCircle className="size-3.5" aria-hidden="true" />
+                    <span>প্রশ্নব্যাঙ্ক</span>
+                  </Link>
+                </Button>
+              </div>
+              <ClassMaterialPreviewDialog
+                material={previewMaterial}
+                onClose={() => setPreviewMaterial(null)}
+              />
             </div>
 
             {/* Desktop Only: Course Materials & Archive Section */}

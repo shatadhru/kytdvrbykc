@@ -106,19 +106,75 @@ export const AISettings: GlobalConfig = {
     },
     {
       name: 'model',
-      type: 'select',
+      type: 'text',
       label: 'Gemini Model',
-      defaultValue: 'gemini-flash-lite-latest',
-      options: [
-        { label: 'Gemini Flash Lite Latest (Fastest & High Availability)', value: 'gemini-flash-lite-latest' },
-        { label: 'Gemini 3.5 Flash Lite (Lightweight & Rapid)', value: 'gemini-3.5-flash-lite' },
-        { label: 'Gemini 3 Flash Preview', value: 'gemini-3-flash-preview' },
-        { label: 'Gemini 3.5 Flash', value: 'gemini-3.5-flash' },
-        { label: 'Gemini 3.8 Flash', value: 'gemini-3.8-flash' },
-      ],
+      defaultValue: 'gemini-2.5-flash',
       admin: {
-        description: 'Default LLM model for Puchu AI chat generation.',
+        description: 'Default Gemini model for Nexa AI chat generation.',
       },
+    },
+    {
+      type: 'collapsible',
+      label: 'AI Provider & Fixed Model Control',
+      admin: { initCollapsed: false },
+      fields: [
+        {
+          type: 'row',
+          fields: [
+            {
+              name: 'providerMode',
+              type: 'select',
+              label: 'Routing Mode',
+              defaultValue: 'auto-failover',
+              options: [
+                { label: 'অটো ফেইলওভার (Auto-Failover)', value: 'auto-failover' },
+                { label: 'ফিক্সড মডেল লক (Fixed Single Model Only)', value: 'fixed' },
+              ],
+              admin: { width: '33%' },
+            },
+            {
+              name: 'fixedProvider',
+              type: 'select',
+              label: 'Selected Reply Provider',
+              defaultValue: 'freellm',
+              options: [
+                { label: 'Built-in FreeLLM (llm.delowarsir.io)', value: 'freellm' },
+                { label: 'Google Gemini API', value: 'gemini' },
+                { label: 'Custom OpenAI-Compatible API', value: 'custom' },
+              ],
+              admin: { width: '33%' },
+            },
+            {
+              name: 'fixedModel',
+              type: 'text',
+              label: 'Selected Reply Model',
+              defaultValue: 'auto',
+              admin: {
+                width: '34%',
+                placeholder: 'e.g. auto, gemini-2.5-flash, gpt-4o-mini',
+              },
+            },
+          ],
+        },
+        {
+          name: 'activeCustomProviderId',
+          type: 'text',
+          label: 'Active Custom Provider ID',
+        },
+        {
+          name: 'customProviders',
+          type: 'array',
+          label: 'Custom API Providers (OpenAI-Compatible)',
+          fields: [
+            { name: 'providerId', type: 'text', required: true, label: 'Provider ID' },
+            { name: 'label', type: 'text', required: true, label: 'Display Label' },
+            { name: 'baseUrl', type: 'text', required: true, label: 'Chat Completions Base URL' },
+            { name: 'apiKey', type: 'text', required: true, label: 'API Key' },
+            { name: 'model', type: 'text', required: true, label: 'Model ID' },
+            { name: 'enabled', type: 'checkbox', defaultValue: true, label: 'Enabled' },
+          ],
+        },
+      ],
     },
     {
       type: 'collapsible',

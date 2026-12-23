@@ -423,6 +423,7 @@ export default function PuchuAIChat() {
         body: JSON.stringify({
           message: text,
           history: historyPayload,
+          surface: "live_help",
         }),
       })
 
@@ -527,10 +528,10 @@ export default function PuchuAIChat() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         className="group select-none cursor-grab active:cursor-grabbing transition-transform active:scale-95"
-        title="Nexa AI — প্রশ্ন করতে ক্লিক করুন"
+        title="লাইভ হেল্প চ্যাট — কোর্স ও সাপোর্ট সহায়তা"
       >
         <div className="relative flex items-center justify-center size-12 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-600/25 ring-2 ring-background transition-all">
-          <Bot className="size-5" />
+          <MessageCircle className="size-5" aria-hidden="true" />
           <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-emerald-400 ring-2 ring-indigo-600" />
         </div>
       </div>
@@ -1074,7 +1075,7 @@ export default function PuchuAIChat() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Nexa AI-কে কিছু জিজ্ঞেস করো..."
+                  placeholder="কোর্স বা সাপোর্ট সম্পর্কে জিজ্ঞেস করুন..."
                   disabled={isLoading}
                   className="flex-1 bg-muted/60 border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition"
                 />

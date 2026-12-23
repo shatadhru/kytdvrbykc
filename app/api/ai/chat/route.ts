@@ -240,6 +240,7 @@ export async function POST(req: NextRequest) {
     let persistSession = false
     let ragSubject: string | null = null
     let ragChapter: number | null = null
+    let surface: 'live_help' | 'dashboard' = 'dashboard'
     let requestedModel: 'auto' | 'auto:fast' =
       process.env.LLM_MODEL?.trim() === 'auto:fast' ? 'auto:fast' : 'auto'
     const attachments: AttachmentInput[] = []
@@ -265,6 +266,7 @@ export async function POST(req: NextRequest) {
       }
       const modeVal = String(formData.get('model') || '').trim()
       if (modeVal === 'auto' || modeVal === 'auto:fast') requestedModel = modeVal
+      if (String(formData.get('surface') || '').trim() === 'live_help') surface = 'live_help'
 
       const uploadedFiles = formData.getAll('files')
       for (const item of uploadedFiles) {
@@ -298,6 +300,9 @@ export async function POST(req: NextRequest) {
       }
       if (body.model === 'auto' || body.model === 'auto:fast') {
         requestedModel = body.model
+      }
+      if (body.surface === 'live_help') {
+        surface = 'live_help'
       }
     }
 
@@ -342,6 +347,7 @@ export async function POST(req: NextRequest) {
     let isEnrolled = false
     let isPaidEnrolled = false
     let studentName = 'অতিথি শিক্ষার্থী'
+    let studentVillage = ''
     let userIdentifier = getClientIp(req)
     let enrolledCoursesList: string[] = []
     let enrolledCourseIds: string[] = []
@@ -352,6 +358,10 @@ export async function POST(req: NextRequest) {
     if (session?.user?.id) {
       userIdentifier = `user:${session.user.id}`
       studentName = session.user.name || 'শিক্ষার্থী'
+      const uAny = session.user as Record<string, any>
+      studentVillage = String(
+        uAny.village || uAny.gram || uAny.address || uAny.district || uAny.upazila || '',
+      ).trim().slice(0, 120)
 
       const enrollmentsRes = await payload.find({
         collection: 'enrollments' as any,
@@ -713,7 +723,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Delowar Sir Persona + Supabase RAG Pre-Retrieval + Confusion Mood Escalation + LMS Context
+    // 3. Build System Prompt — Strict Live Chat Help Bubble vs Full Delowar Sir Academic Tutor
     const customInst =
       typeof aiSettings?.customInstruction === 'string' && aiSettings.customInstruction.trim()
         ? `\n\nঅ্যাডমিন নির্দেশনা:\n${aiSettings.customInstruction.trim()}`
@@ -721,77 +731,106 @@ export async function POST(req: NextRequest) {
     const catalogSummary = await getLmsCourseCatalogSummary(payload)
     const enrolledSection =
       enrolledCoursesList.length > 0
-        ? `\nশিক্ষার্থীর বর্তমান এনরোলকৃত কোর্স:\n${enrolledCoursesList.join('\n')}`
+        ? `\nশিক্ষার্থীর এনরোল করা কোর্স:\n${enrolledCoursesList.join('\n')}`
         : '\nশিক্ষার্থী এখনো কোনো কোর্সে এনরোল করেনি।'
-    const routineSection = enrolledRoutinesSummary
-      ? `\n\nশিক্ষার্থীর এনরোলকৃত কোর্সের ক্লাস রুটিন:\n${enrolledRoutinesSummary}`
-      : ''
-    const materialsSection = enrolledMaterialsSummary
-      ? `\n\nএনরোলকৃত কোর্সের ক্লাস ও লেকচার/স্লাইড স্ট্যাটাস (boolean):\n${enrolledMaterialsSummary}`
-      : ''
 
-    // Detect repeated "বুঝিনি" confusion streak for playful-angry -> calm arc
-    const confusionState = detectConfusionLevel(history, userMessage)
-    const confusionBlock = confusionState.promptHint
-      ? `\n\n### শিক্ষার্থীর বর্তমান মুড ও নির্দেশনা:\n${confusionState.promptHint}`
-      : ''
+    let fullSystemInstruction = ''
+    let confusionState = { level: 0, isConfusedNow: false, promptHint: '' }
 
-    // Server-side RAG pre-retrieval (works for BOTH Primary FreeLLM and Gemini Backup)
-    const isAdminOnlyLogistics = /^(রুটিন|routine|পেমেন্ট|payment|বিকাশ|নগদ|লগইন|পাসওয়ার্ড)/i.test(userMessage)
-    let ragContextSection = ''
-    if (!isAdminOnlyLogistics) {
-      const prevUserText =
-        confusionState.isConfusedNow
-          ? String(
-              history
-                .slice()
-                .reverse()
-                .find((h: any) => h?.role === 'user' && (h?.text || h?.content))?.text || '',
-            )
-          : ''
-      const ragSearchQuery = prevUserText ? `${prevUserText} ${userMessage}` : userMessage
-      const queryVec = await embedRagQuery(ragSearchQuery)
-      const [textbookChunks, qbankChunks] = await Promise.all([
-        retrieveTextbook(ragSearchQuery, {
-          subject: ragSubject,
-          chapter: ragChapter,
-          matchCount: 3,
-          embedding: queryVec,
-        }),
-        retrieveQuestionBank(ragSearchQuery, {
-          subject: ragSubject,
-          chapter: ragChapter,
-          matchCount: 3,
-          embedding: queryVec,
-        }),
-      ])
-      const { contextText } = buildRagContextBlock(textbookChunks, qbankChunks)
-      if (contextText) {
-        const scopeLabel = ragSubject
-          ? `নির্বাচিত বিষয়: ${RAG_SUBJECT_LABELS[ragSubject] || ragSubject}${ragChapter !== null ? ` | অধ্যায়: ${ragChapter}` : ''}`
-          : 'সব SSC বিষয়'
-        ragContextSection = `\n\n### সিলেবাস ও প্রশ্নব্যাংক RAG ডেটা (${scopeLabel}):\n${contextText}`
+    if (surface === 'live_help') {
+      // STRICT LIVE CHAT HELP BUBBLE SCOPE: ONLY { name, village/gram, enrolled course names }
+      const safeProfileLines = [
+        `- নাম: ${studentName}`,
+        `- গ্রাম/ঠিকানা: ${studentVillage || 'উল্লেখ করা নেই'}`,
+        `- এনরোল করা কোর্স: ${enrolledCoursesList.length > 0 ? enrolledCoursesList.join(', ') : 'কোনো কোর্সে এনরোল নেই'}`,
+      ].join('\n')
+
+      fullSystemInstruction = `তুমি "UTM Live Help" — ইউনিক টিচিং মেথডের (delowarsir.io) দ্রুত, মার্জিত ও নিরাপদ লাইভ হেল্প অ্যাসিস্ট্যান্ট।
+
+### কঠোর নিরাপত্তা ও প্রাইভেসি নিয়ম (অবশ্যই মানবে):
+1. তুমি শুধুমাত্র ব্যবহারকারীর নিচের ৩টি সাধারণ তথ্য জানো: নাম, গ্রাম/ঠিকানা এবং এনরোল করা কোর্সের নাম।
+2. ব্যবহারকারীর ফোন নম্বর, ইমেইল, পাসওয়ার্ড, পেমেন্ট ট্রানজেকশন, অর্ডার আইডি বা কোনো গোপন তথ্য কখনো চাইবে না, অনুমান করবে না বা প্রকাশ করবে না।
+3. তোমার কাজ শুধু: কোর্স পরিচিতি দেওয়া, ভর্তি হওয়ার নিয়ম জানানো, সাধারণ সাপোর্ট দেওয়া এবং প্রয়োজনে হোয়াটসঅ্যাপ সাপোর্টের জন্য উত্তরের শেষে [WHATSAPP_HELP] ট্যাগ দেওয়া।
+4. যদি ব্যবহারকারী অধ্যায়ভিত্তিক পড়াশোনা, বিস্তারিত সৃজনশীল/MCQ সমাধান বা দেলোয়ার স্যারের ক্লাস চায়, বিনয়ের সাথে জানাও যে ড্যাশবোর্ডের "Nexa AI (দেলোয়ার স্যার)" পেজ (/dashboard/ai) থেকে অধ্যায় সিলেক্ট করে পড়াশোনা করা যাবে।
+5. উত্তরে কখনো অপ্রয়োজনীয় ড্যাশ লাইন (--- বা ----) ব্যবহার করবে না। পরিষ্কার, সংক্ষিপ্ত ও প্রাঞ্জল বাংলায় উত্তর দাও।
+6. কোনো কোর্স সাজেস্ট করলে ক্যাটালগ থেকে সঠিক [COURSE_CARD:{"title":"...","slug":"...","image":"...","price":"..."}] ট্যাগ দিতে পারো।
+
+### বর্তমান ব্যবহারকারীর অনুমোদিত তথ্য (শুধুমাত্র এইটুকুই):
+${safeProfileLines}
+
+### পাবলিক কোর্স তালিকা:
+${catalogSummary}${customInst}`
+    } else {
+      const routineSection = enrolledRoutinesSummary
+        ? `\n\nশিক্ষার্থীর এনরোলকৃত কোর্সের ক্লাস রুটিন:\n${enrolledRoutinesSummary}`
+        : ''
+      const materialsSection = enrolledMaterialsSummary
+        ? `\n\nএনরোলকৃত কোর্সের ক্লাস ও লেকচার/স্লাইড স্ট্যাটাস (boolean):\n${enrolledMaterialsSummary}`
+        : ''
+
+      // Detect repeated "বুঝিনি" confusion streak for playful-angry -> calm arc
+      confusionState = detectConfusionLevel(history, userMessage)
+      const confusionBlock = confusionState.promptHint
+        ? `\n\n### শিক্ষার্থীর বর্তমান মুড ও নির্দেশনা:\n${confusionState.promptHint}`
+        : ''
+
+      // Server-side RAG pre-retrieval (works for BOTH Primary FreeLLM and Gemini Backup)
+      const isAdminOnlyLogistics = /^(রুটিন|routine|পেমেন্ট|payment|বিকাশ|নগদ|লগইন|পাসওয়ার্ড)/i.test(userMessage)
+      let ragContextSection = ''
+      if (!isAdminOnlyLogistics) {
+        const prevUserText =
+          confusionState.isConfusedNow
+            ? String(
+                history
+                  .slice()
+                  .reverse()
+                  .find((h: any) => h?.role === 'user' && (h?.text || h?.content))?.text || '',
+              )
+            : ''
+        const ragSearchQuery = prevUserText ? `${prevUserText} ${userMessage}` : userMessage
+        const queryVec = await embedRagQuery(ragSearchQuery)
+        const [textbookChunks, qbankChunks] = await Promise.all([
+          retrieveTextbook(ragSearchQuery, {
+            subject: ragSubject,
+            chapter: ragChapter,
+            matchCount: 3,
+            embedding: queryVec,
+          }),
+          retrieveQuestionBank(ragSearchQuery, {
+            subject: ragSubject,
+            chapter: ragChapter,
+            matchCount: 3,
+            embedding: queryVec,
+          }),
+        ])
+        const { contextText } = buildRagContextBlock(textbookChunks, qbankChunks)
+        if (contextText) {
+          const scopeLabel = ragSubject
+            ? `নির্বাচিত বিষয়: ${RAG_SUBJECT_LABELS[ragSubject] || ragSubject}${ragChapter !== null ? ` | অধ্যায়: ${ragChapter}` : ''}`
+            : 'সব SSC বিষয়'
+          ragContextSection = `\n\n### সিলেবাস ও প্রশ্নব্যাংক RAG ডেটা (${scopeLabel}):\n${contextText}`
+        }
       }
-    }
 
-    // Inject chapter-matched real-class analogies, trap alerts, quotes & verified YouTube links
-    const styleAugmentation = getDelowarStyleAugmentation({
-      subject: ragSubject,
-      chapter: ragChapter,
-      query: userMessage,
-    })
+      // Inject chapter-matched real-class analogies, trap alerts, quotes & verified YouTube links
+      const styleAugmentation = getDelowarStyleAugmentation({
+        subject: ragSubject,
+        chapter: ragChapter,
+        query: userMessage,
+      })
 
-    const fullSystemInstruction =
-      `${DELOWAR_SIR_SYSTEM_PROMPT}${styleAugmentation}${confusionBlock}${ragContextSection}
+      fullSystemInstruction =
+        `${DELOWAR_SIR_SYSTEM_PROMPT}${styleAugmentation}${confusionBlock}${ragContextSection}
 
 ### ৫. প্ল্যাটফর্ম ও LMS নিয়মাবলি (শিক্ষার্থী: ${studentName})
 কখনোই শিক্ষার্থীর ইমেইল, ফোন, ভিডিও লিংক, গুগল ড্রাইভ লিংক, বা ব্যক্তিগত তথ্য চাইবে না বা প্রকাশ করবে না।
-1. রুটিন বা ক্লাস-লেকচার-স্লাইড স্ট্যাটাস জানতে চাইলে সুন্দর Markdown টেবিল ব্যবহার করে সম্পূর্ণ তথ্য দেখাও (যেমন: তারিখ/বার, সময়, বিষয়, টপিক অথবা ক্লাসের নাম, লেকচার ভিডিও (✅ আছে / ❌ মিসিং), স্লাইড (✅ আছে / ❌ মিসিং))।
+1. রুটিন বা ক্লাস-লেকচার-স্লাইড স্ট্যাটাস জানতে চাইলে সুন্দর Markdown টেবিল ব্যবহার করে সম্পূর্ণ তথ্য দেখাও।
 2. কোনো ক্লাস, লেকচার বা স্লাইড মিসিং (false) পাওয়া গেলে Markdown টেবিলে দেখাও এবং উত্তরের শেষে অবশ্যই [MISSING_REPORT: {"course":"কোর্সের নাম","item":"মিসিং ক্লাস বা স্লাইডের নাম"}] ট্যাগ দাও।
 3. এনরোল না করা কোর্সের ক্লাস/স্লাইড জানতে চাইলে বিনয়ের সাথে বলো: "শুধুমাত্র এই কোর্সে এনরোল থাকা শিক্ষার্থীরাই এই কোর্সের ক্লাস ও তথ্য নিয়ে চ্যাট করতে পারবে।"
 4. শিক্ষার্থীর সামনে ২-৪টি পরবর্তী প্রশ্ন/অপশন দিতে চাইলে একদম শেষে [OPTIONS: ["অপশন ১", "অপশন ২", "অপশন ৩"]] আকারে দাও।
 5. টেকনিক্যাল/পেমেন্ট/অ্যাকাউন্ট সমস্যায় মানুষের সাহায্য দরকার হলে উত্তরের শেষে [WHATSAPP_HELP] ট্যাগ দাও।
-6. সাধারণ ইংরেজি অক্ষর বা শব্দে কখনো $...$ বসাবে না; কেবল সত্যিকারের গণিত বা বিজ্ঞানের সমীকরণে $...$ বা $$...$$ ব্যবহার করবে (সূত্রের ভেতর বাংলা নয়, টাকার চিহ্ন ৳)।${enrolledSection}${routineSection}${materialsSection}\n\nপ্ল্যাটফর্মের পাবলিক কোর্স তালিকা:\n${catalogSummary}${customInst}`
+6. উত্তরে কখনো অপ্রয়োজনীয় ড্যাশ লাইন (--- বা ----) বসাবে না। সাধারণ ইংরেজি শব্দে $...$ বসাবে না; কেবল গণিত বা বিজ্ঞানের সমীকরণে নির্ভুল LaTeX ($...$ বা $$...$$) ব্যবহার করবে (টাকার চিহ্ন ৳)।${enrolledSection}${routineSection}${materialsSection}\n\nপ্ল্যাটফর্মের পাবলিক কোর্স তালিকা:\n${catalogSummary}${customInst}`
+    }
 
     const isPersonalizedQuery = Boolean(
       session?.user?.id ||
@@ -1107,56 +1146,152 @@ export async function POST(req: NextRequest) {
       },
     }
 
-    // 5. Try Primary OpenAI-compatible FreeLLM first, then fallback to Gemini keys/models
-    let generatedReply: string | null = null
-    let usedProvider: 'primary' | 'gemini-backup' = 'primary'
-    let usedModel: string = primaryLlmModel
-    let lastError = ''
+    // 5. Honor Admin Fixed Model Lock OR Auto-Failover (FreeLLM / Custom OpenAI API / Gemini)
+    const providerMode: 'fixed' | 'auto-failover' =
+      aiSettings?.providerMode === 'fixed' ? 'fixed' : 'auto-failover'
+    const fixedProvider: 'freellm' | 'gemini' | 'custom' =
+      aiSettings?.fixedProvider === 'gemini' || aiSettings?.fixedProvider === 'custom'
+        ? aiSettings.fixedProvider
+        : 'freellm'
+    const adminFixedModel =
+      typeof aiSettings?.fixedModel === 'string' && aiSettings.fixedModel.trim()
+        ? aiSettings.fixedModel.trim()
+        : primaryLlmModel
 
-    if (primaryLlmKey) {
+    const customProvidersList: Array<{
+      providerId: string
+      label: string
+      baseUrl: string
+      apiKey: string
+      model: string
+      enabled?: boolean
+    }> = Array.isArray(aiSettings?.customProviders)
+      ? aiSettings.customProviders.filter((p: any) => p?.enabled !== false && p?.baseUrl && p?.apiKey && p?.model)
+      : []
+
+    const activeCustomProvider =
+      customProvidersList.find((p) => p.providerId === aiSettings?.activeCustomProviderId) ||
+      customProvidersList[0] ||
+      null
+
+    const openAiMessages = [
+      { role: 'system', content: fullSystemInstruction },
+      ...recentHistory
+        .filter((h: any) => h?.text || h?.content)
+        .map((h: any) => ({
+          role: h.role === 'user' ? 'user' : 'assistant',
+          content: String(h.text || h.content),
+        })),
+      { role: 'user', content: userMessage },
+    ]
+
+    const tryOpenAiEndpoint = async (
+      endpointUrl: string,
+      apiKey: string,
+      modelName: string,
+      label: string,
+    ): Promise<{ reply: string; model: string } | null> => {
       try {
-        const openAiMessages = [
-          { role: 'system', content: fullSystemInstruction },
-          ...recentHistory
-            .filter((h: any) => h?.text || h?.content)
-            .map((h: any) => ({
-              role: h.role === 'user' ? 'user' : 'assistant',
-              content: String(h.text || h.content),
-            })),
-          { role: 'user', content: userMessage },
-        ]
-        const primaryRes = await fetch(primaryLlmUrl, {
+        const res = await fetch(endpointUrl, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${primaryLlmKey}`,
+            Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            model: primaryLlmModel,
+            model: modelName,
             messages: openAiMessages,
           }),
           signal: AbortSignal.timeout(25000),
         })
-        const primaryRaw = await primaryRes.text()
-        const primaryData = primaryRaw ? JSON.parse(primaryRaw) : null
-        const primaryText = primaryData?.choices?.[0]?.message?.content
-        if (primaryRes.ok && typeof primaryText === 'string' && primaryText.trim()) {
-          generatedReply = primaryText.trim()
-          usedProvider = 'primary'
-          usedModel = typeof primaryData?.model === 'string' && primaryData.model ? primaryData.model : primaryLlmModel
-        } else {
-          lastError = `Primary HTTP ${primaryRes.status}`
-          console.warn(`[Puchu AI] Primary LLM failed (${lastError}), falling back to Gemini backup.`)
+        const raw = await res.text()
+        const data = raw ? JSON.parse(raw) : null
+        const text = data?.choices?.[0]?.message?.content
+        if (res.ok && typeof text === 'string' && text.trim()) {
+          return {
+            reply: text.trim(),
+            model: typeof data?.model === 'string' && data.model ? data.model : modelName,
+          }
         }
-      } catch (primaryErr: any) {
-        lastError = primaryErr?.message || 'Primary network error'
-        console.warn(`[Puchu AI] Primary LLM error (${lastError}), falling back to Gemini backup.`)
+        lastError = `${label} HTTP ${res.status}`
+        console.warn(`[Nexa AI] ${label} failed (${lastError}).`)
+        return null
+      } catch (err: any) {
+        lastError = err?.message || `${label} network error`
+        console.warn(`[Nexa AI] ${label} error (${lastError}).`)
+        return null
       }
     }
 
-    if (!generatedReply) {
+    let generatedReply: string | null = null
+    let usedProvider: 'primary' | 'gemini-backup' = 'primary'
+    let usedModel: string = adminFixedModel
+    let lastError = ''
+
+    const shouldTryCustom =
+      Boolean(activeCustomProvider) &&
+      (fixedProvider === 'custom' || providerMode === 'auto-failover')
+    const shouldTryFreeLlm =
+      Boolean(primaryLlmKey) &&
+      (fixedProvider === 'freellm' || providerMode === 'auto-failover')
+    const shouldTryGemini =
+      candidateKeys.length > 0 &&
+      (fixedProvider === 'gemini' || providerMode === 'auto-failover')
+
+    // Try selected provider first
+    if (fixedProvider === 'custom' && shouldTryCustom && activeCustomProvider) {
+      const res = await tryOpenAiEndpoint(
+        activeCustomProvider.baseUrl,
+        activeCustomProvider.apiKey,
+        activeCustomProvider.model,
+        `Custom:${activeCustomProvider.label}`,
+      )
+      if (res) {
+        generatedReply = res.reply
+        usedProvider = 'primary'
+        usedModel = res.model
+      }
+    } else if (fixedProvider === 'freellm' && shouldTryFreeLlm) {
+      const res = await tryOpenAiEndpoint(primaryLlmUrl, primaryLlmKey, adminFixedModel, 'FreeLLM')
+      if (res) {
+        generatedReply = res.reply
+        usedProvider = 'primary'
+        usedModel = res.model
+      }
+    }
+
+    // In auto-failover mode, try remaining OpenAI-compatible providers before Gemini
+    if (!generatedReply && providerMode === 'auto-failover') {
+      if (fixedProvider !== 'freellm' && shouldTryFreeLlm) {
+        const res = await tryOpenAiEndpoint(primaryLlmUrl, primaryLlmKey, primaryLlmModel, 'FreeLLM')
+        if (res) {
+          generatedReply = res.reply
+          usedProvider = 'primary'
+          usedModel = res.model
+        }
+      }
+      if (!generatedReply && fixedProvider !== 'custom' && shouldTryCustom && activeCustomProvider) {
+        const res = await tryOpenAiEndpoint(
+          activeCustomProvider.baseUrl,
+          activeCustomProvider.apiKey,
+          activeCustomProvider.model,
+          `Custom:${activeCustomProvider.label}`,
+        )
+        if (res) {
+          generatedReply = res.reply
+          usedProvider = 'primary'
+          usedModel = res.model
+        }
+      }
+    }
+
+    if (!generatedReply && shouldTryGemini) {
+      const geminiModelsOrder =
+        providerMode === 'fixed' && fixedProvider === 'gemini'
+          ? [selectedModel]
+          : modelsToTry
       for (const apiKey of candidateKeys) {
-      for (const currentModel of modelsToTry) {
+      for (const currentModel of geminiModelsOrder) {
         try {
           const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey}`
           const res = await fetch(apiUrl, {

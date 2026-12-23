@@ -37,11 +37,24 @@ export const ExamQuestions: CollectionConfig = {
       ],
     },
     {
+      name: 'classLevel',
+      type: 'text',
+      defaultValue: 'SSC',
+      index: true,
+      label: 'শ্রেণি (SSC / HSC / General)',
+    },
+    {
       name: 'subject',
-      type: 'select',
+      type: 'text',
       required: true,
       index: true,
-      options: EXAM_SUBJECTS.map((s) => ({ label: s.label, value: s.value })),
+      label: 'বিষয় কোড (Subject Key)',
+    },
+    {
+      name: 'subjectName',
+      type: 'text',
+      index: true,
+      label: 'বিষয়ের নাম (Subject Name)',
     },
     {
       name: 'chapterNumber',
@@ -54,6 +67,7 @@ export const ExamQuestions: CollectionConfig = {
     {
       name: 'chapterName',
       type: 'text',
+      index: true,
       label: 'অধ্যায়ের নাম',
     },
     {

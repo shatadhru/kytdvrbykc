@@ -78,9 +78,10 @@ export function renderLatexToHtml(expr: string, displayMode: boolean): string {
   try {
     const safeExpr = normalizeLatexExpr(expr)
     if (!safeExpr) return ''
+    // Use throwOnError: true inside try/catch so broken LLM LaTeX NEVER shows ugly red KaTeX error text!
     return katex.renderToString(safeExpr, {
       displayMode,
-      throwOnError: false,
+      throwOnError: true,
       strict: false,
       trust: false,
     })
@@ -134,12 +135,38 @@ export function validateLatexInText(raw: string): { valid: boolean; errors: stri
   return { valid: errors.length === 0, errors }
 }
 
-function normalizeMathAndSpacing(raw: string): string {
-  return raw
-    .replace(/\\\[([\s\S]+?)\\\]/g, (_m, inner) => `\n$$\n${inner.trim()}\n$$\n`)
-    .replace(/\\\(([\s\S]+?)\\\)/g, (_m, inner) => `$${inner.trim()}$`)
+export function normalizeMathAndSpacing(raw: string): string {
+  let s = raw
+    .replace(/\r\n/g, '\n')
+    // Strip ugly standalone horizontal divider lines (---, ----, ***, ___) from AI outputs
+    .replace(/^\s*(?:[-–—]{3,}|\*{3,}|_{3,})\s*$/gm, '')
+    // Normalize \[...\] and \(...\) into $$...$$ and $...$
+    .replace(/\\\[\s*([\s\S]+?)\s*\\\]/g, (_m, inner) => `\n$$\n${inner.trim()}\n$$\n`)
+    .replace(/\\\(\s*([\s\S]+?)\s*\\\)/g, (_m, inner) => {
+      const t = inner.trim()
+      if (!t || t === '-' || t === '–') return t
+      return `$${t}$`
+    })
+    // Collapse empty math delimiters ($$ $$ or $ $)
+    .replace(/\$\$\s*\$\$/g, '')
+    .replace(/(?<!\$)\$\s+\$(?!\$)/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+
+  // Fix stray single unbalanced $ on a line (e.g. "$500" or accidental LLM typo) by escaping it
+  s = s
+    .split('\n')
+    .map((line) => {
+      if (line.includes('$$')) return line
+      const matches = line.match(/(?<!\\)\$/g)
+      if (matches && matches.length % 2 === 1) {
+        return line.replace(/(?<!\\)\$/, '\\$')
+      }
+      return line
+    })
+    .join('\n')
+
+  return s
 }
 
 export function ZoomableImage({

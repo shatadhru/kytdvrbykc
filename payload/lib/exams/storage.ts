@@ -2,9 +2,11 @@ import crypto from 'node:crypto'
 
 export const EXAM_IMAGES_BUCKET = 'exam-images'
 export const ANSWER_SHEETS_BUCKET = 'answer-sheets'
+export const CLASS_MATERIALS_BUCKET = 'class-materials'
 
 const MAX_EXAM_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB
 const MAX_ANSWER_SHEET_BYTES = 10 * 1024 * 1024 // 10 MB
+const MAX_CLASS_MATERIAL_BYTES = 25 * 1024 * 1024 // 25 MB
 
 function getStorageEnv() {
   const url = (process.env.RAG_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '')
@@ -159,6 +161,95 @@ export async function deleteAnswerSheetObject(objectPath: string): Promise<void>
     },
     signal: AbortSignal.timeout(10000),
   }).catch(() => {})
+}
+
+export function detectClassMaterialType(
+  buffer: Buffer,
+  originalName: string,
+): { mime: string; ext: string } | null {
+  const base = detectSafeFileType(buffer, true)
+  if (base) return base
+  if (buffer.length < 4) return null
+
+  const lower = (originalName || '').toLowerCase()
+  // OOXML (PPTX / DOCX): PK\x03\x04
+  if (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
+    if (lower.endsWith('.pptx')) {
+      return {
+        mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        ext: 'pptx',
+      }
+    }
+    if (lower.endsWith('.docx')) {
+      return {
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ext: 'docx',
+      }
+    }
+  }
+  // Legacy MS Office binary (.ppt): D0 CF 11 E0
+  if (
+    buffer[0] === 0xd0 &&
+    buffer[1] === 0xcf &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xe0 &&
+    lower.endsWith('.ppt')
+  ) {
+    return { mime: 'application/vnd.ms-powerpoint', ext: 'ppt' }
+  }
+  return null
+}
+
+export async function uploadClassMaterial(params: {
+  buffer: Buffer
+  originalName: string
+  folderPrefix?: string
+}): Promise<{ url: string; path: string; fileName: string; mime: string; size: number }> {
+  const { buffer, originalName, folderPrefix = 'lessons' } = params
+  if (buffer.length === 0 || buffer.length > MAX_CLASS_MATERIAL_BYTES) {
+    throw new Error('ফাইলটি সর্বোচ্চ 25 MB হতে পারবে।')
+  }
+  const detected = detectClassMaterialType(buffer, originalName)
+  if (!detected) {
+    throw new Error('শুধুমাত্র বৈধ PDF, PNG, JPG, WEBP, PPTX বা DOCX ফাইল অনুমোদিত।')
+  }
+
+  const { url, serviceKey } = getStorageEnv()
+  const safePrefix = folderPrefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'lessons'
+  const objectPath = `${safePrefix}/${Date.now()}-${crypto.randomUUID()}.${detected.ext}`
+
+  const res = await fetch(
+    `${url}/storage/v1/object/${CLASS_MATERIALS_BUCKET}/${encodeObjectPath(objectPath)}`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': detected.mime,
+        'x-upsert': 'true',
+        'cache-control': '31536000',
+      },
+      body: new Uint8Array(buffer),
+      signal: AbortSignal.timeout(30000),
+    },
+  )
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    throw new Error(`Class material upload failed (${res.status}): ${errText.slice(0, 180)}`)
+  }
+
+  const safeDisplayName =
+    originalName.replace(/[^\p{L}\p{N}._\- ]/gu, '').trim().slice(0, 100) ||
+    `material.${detected.ext}`
+
+  return {
+    url: `${url}/storage/v1/object/public/${CLASS_MATERIALS_BUCKET}/${encodeObjectPath(objectPath)}`,
+    path: objectPath,
+    fileName: safeDisplayName,
+    mime: detected.mime,
+    size: buffer.length,
+  }
 }
 
 export async function createSignedAnswerSheetUrl(

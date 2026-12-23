@@ -12,11 +12,13 @@ import {
   Award,
   Loader2,
   BookOpen,
+  Layers,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { EXAM_SUBJECT_MAP } from "@/lib/exams/constants"
+import { ChapterPracticeBuilder } from "@/components/basic/exams-v2/ChapterPracticeBuilder"
 
 interface ExamListItem {
   id: string
@@ -24,6 +26,7 @@ interface ExamListItem {
   description: string
   kind: "daily" | "chapter" | "model" | "custom"
   subject: string
+  subjectName?: string
   chapterNumber: number | null
   durationMinutes: number
   startAt: string | null
@@ -70,7 +73,22 @@ export default function StudentExamsHubPage() {
   const [exams, setExams] = useState<ExamListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState("live")
+  const [activeTab, setActiveTab] = useState("chapter")
+  const [deepSubject, setDeepSubject] = useState<string | null>(null)
+  const [deepChapter, setDeepChapter] = useState<string | null>(null)
+  const [deepClass, setDeepClass] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const sp = new URLSearchParams(window.location.search)
+    const tab = sp.get("tab")
+    if (tab && ["chapter", "live", "daily", "upcoming", "past"].includes(tab)) {
+      setActiveTab(tab)
+    }
+    if (sp.get("subject")) setDeepSubject(sp.get("subject"))
+    if (sp.get("chapter")) setDeepChapter(sp.get("chapter"))
+    if (sp.get("class")) setDeepClass(sp.get("class"))
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -116,7 +134,9 @@ export default function StudentExamsHubPage() {
     const isCompleted = attemptStatus === "submitted" || attemptStatus === "graded" || attemptStatus === "expired"
     const isInProgress = attemptStatus === "in_progress"
     const subjectLabel =
-      ex.subject === "mixed" ? "সমন্বিত বিষয়" : EXAM_SUBJECT_MAP[ex.subject] || ex.subject
+      ex.subject === "mixed"
+        ? "সমন্বিত বিষয়"
+        : ex.subjectName || EXAM_SUBJECT_MAP[ex.subject] || ex.subject
 
     return (
       <div
@@ -251,20 +271,34 @@ export default function StudentExamsHubPage() {
         </div>
       ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4 sm:w-fit">
-            <TabsTrigger value="live" className="gap-1.5">
-              চলমান <span className="text-xs opacity-75 tabular-nums">({grouped.live.length})</span>
-            </TabsTrigger>
-            <TabsTrigger value="daily" className="gap-1.5">
-              ডেইলি <span className="text-xs opacity-75 tabular-nums">({grouped.daily.length})</span>
-            </TabsTrigger>
-            <TabsTrigger value="upcoming" className="gap-1.5">
-              আসন্ন <span className="text-xs opacity-75 tabular-nums">({grouped.upcoming.length})</span>
-            </TabsTrigger>
-            <TabsTrigger value="past" className="gap-1.5">
-              সম্পন্ন <span className="text-xs opacity-75 tabular-nums">({grouped.past.length})</span>
-            </TabsTrigger>
-          </TabsList>
+          <div className="overflow-x-auto -mx-1 px-1 pb-1">
+            <TabsList className="inline-flex w-max sm:w-fit min-h-11">
+              <TabsTrigger value="chapter" className="min-h-9 gap-1.5 px-3">
+                <Layers className="size-3.5" aria-hidden="true" />
+                <span>অধ্যায়ভিত্তিক</span>
+              </TabsTrigger>
+              <TabsTrigger value="live" className="min-h-9 gap-1.5 px-3">
+                চলমান <span className="text-xs opacity-75 tabular-nums">({grouped.live.length})</span>
+              </TabsTrigger>
+              <TabsTrigger value="daily" className="min-h-9 gap-1.5 px-3">
+                ডেইলি <span className="text-xs opacity-75 tabular-nums">({grouped.daily.length})</span>
+              </TabsTrigger>
+              <TabsTrigger value="upcoming" className="min-h-9 gap-1.5 px-3">
+                আসন্ন <span className="text-xs opacity-75 tabular-nums">({grouped.upcoming.length})</span>
+              </TabsTrigger>
+              <TabsTrigger value="past" className="min-h-9 gap-1.5 px-3">
+                সম্পন্ন <span className="text-xs opacity-75 tabular-nums">({grouped.past.length})</span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <TabsContent value="chapter" className="space-y-3">
+            <ChapterPracticeBuilder
+              initialSubject={deepSubject}
+              initialChapter={deepChapter}
+              initialClass={deepClass}
+            />
+          </TabsContent>
 
           {(["live", "daily", "upcoming", "past"] as const).map((tabKey) => (
             <TabsContent key={tabKey} value={tabKey} className="space-y-3">

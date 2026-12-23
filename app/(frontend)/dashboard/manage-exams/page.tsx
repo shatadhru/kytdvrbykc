@@ -116,7 +116,41 @@ export default function AdminManageExamsPage() {
   const [creatingExam, setCreatingExam] = useState(false)
 
   // Question picker filters — ALL boards selected by default!
+  const [catalogSubjects, setCatalogSubjects] = useState<Array<{ value: string; label: string }>>([])
   const [qSubject, setQSubject] = useState<string>("chemistry")
+
+  useEffect(() => {
+    let alive = true
+    fetch("/api/exams/v2/catalog", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive || !d?.success || !Array.isArray(d.classes)) return
+        const seen = new Set<string>()
+        const merged: Array<{ value: string; label: string }> = []
+        for (const cls of d.classes) {
+          for (const s of cls.subjects || []) {
+            if (!s?.subject || seen.has(s.subject)) continue
+            seen.add(s.subject)
+            merged.push({
+              value: s.subject,
+              label: `${cls.classLevel} · ${s.subjectName || s.subject}`,
+            })
+          }
+        }
+        if (merged.length > 0) setCatalogSubjects(merged)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const allSubjectOptions = useMemo(() => {
+    if (catalogSubjects.length === 0) return EXAM_SUBJECTS
+    const seen = new Set(catalogSubjects.map((s) => s.value))
+    const extras = EXAM_SUBJECTS.filter((s) => !seen.has(s.value))
+    return [...catalogSubjects, ...extras]
+  }, [catalogSubjects])
   const [qChapter, setQChapter] = useState<string>("all")
   const [qType, setQType] = useState<string>("all")
   const [qHasImage, setQHasImage] = useState<string>("all")
@@ -689,7 +723,7 @@ export default function AdminManageExamsPage() {
                     <SelectTrigger id="ex-subj"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="mixed">সমন্বিত বিষয়</SelectItem>
-                      {EXAM_SUBJECTS.map((s) => (
+                      {allSubjectOptions.map((s) => (
                         <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                       ))}
                     </SelectContent>
@@ -873,7 +907,7 @@ export default function AdminManageExamsPage() {
                   <SelectTrigger aria-label="বিষয় ফিল্টার" className="h-9 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">সব বিষয়</SelectItem>
-                    {EXAM_SUBJECTS.map((s) => (
+                    {allSubjectOptions.map((s) => (
                       <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                     ))}
                   </SelectContent>
@@ -990,7 +1024,7 @@ export default function AdminManageExamsPage() {
                       <SelectTrigger className="h-7 w-36 text-[11px]"><SelectValue placeholder="বিষয় পরিবর্তন" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="keep">বিষয় অপরিবর্তিত</SelectItem>
-                        {EXAM_SUBJECTS.map((s) => (
+                        {allSubjectOptions.map((s) => (
                           <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                         ))}
                       </SelectContent>
@@ -1273,7 +1307,7 @@ export default function AdminManageExamsPage() {
                 <Select value={mqSubject} onValueChange={(v) => v && setMqSubject(v)}>
                   <SelectTrigger id="mq-subj"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {EXAM_SUBJECTS.map((s) => (
+                    {allSubjectOptions.map((s) => (
                       <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                     ))}
                   </SelectContent>

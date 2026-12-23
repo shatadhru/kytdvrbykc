@@ -322,48 +322,54 @@ export function LessonItemEditor({
             />
           </div>
 
-          {/* Class Slide & Class Note Uploads (Cloudinary) */}
+          {/* Class Slide, Note & Question Bank (VPS Supabase Storage OR Google Drive Link) */}
           <div className="grid grid-cols-1 gap-3">
             <MediaUploadField
-              label="ক্লাস স্লাইড (PPTX / PDF)"
-              accept=".ppt,.pptx,.pdf,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+              label="ক্লাস স্লাইড (Supabase আপলোড বা Google Drive লিংক)"
+              accept=".ppt,.pptx,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*"
               mode="document"
+              storageTarget="supabase"
+              folderHint="slides"
               mediaId={slideId}
               url={slideUrl}
               altHint={`${lesson.lessonTitle || "Lesson"} slide`}
-              placeholder="স্লাইডের লিংক বা ফাইল আপলোড করুন..."
+              placeholder="Google Drive লিংক পেস্ট করুন অথবা ফাইল আপলোড করুন..."
               onUploaded={({ id, url }) =>
-                onChange({ ...lesson, classSlide: id, classSlideUrl: url })
+                onChange({ ...lesson, classSlide: id || null, classSlideUrl: url })
               }
               onUrlChange={(url) => updateField("classSlideUrl", url)}
               onClear={() => onChange({ ...lesson, classSlide: null, classSlideUrl: "" })}
             />
 
             <MediaUploadField
-              label="ক্লাস নোট (PDF / DOCX / PPTX)"
-              accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              label="ক্লাস নোট (PDF / Image / DOCX — Supabase বা Drive লিংক)"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*"
               mode="document"
+              storageTarget="supabase"
+              folderHint="notes"
               mediaId={noteId}
               url={noteUrl}
               altHint={`${lesson.lessonTitle || "Lesson"} note`}
-              placeholder="নোটের লিংক বা ফাইল আপলোড করুন..."
+              placeholder="Google Drive লিংক পেস্ট করুন অথবা ফাইল আপলোড করুন..."
               onUploaded={({ id, url }) =>
-                onChange({ ...lesson, classNote: id, classNoteUrl: url })
+                onChange({ ...lesson, classNote: id || null, classNoteUrl: url })
               }
               onUrlChange={(url) => updateField("classNoteUrl", url)}
               onClear={() => onChange({ ...lesson, classNote: null, classNoteUrl: "" })}
             />
 
             <MediaUploadField
-              label="প্রশ্নব্যাঙ্ক Download (PDF / Drive লিংক — না দিলে শিক্ষার্থীদের দেখাবে না)"
-              accept=".pdf,.doc,.docx,application/pdf"
+              label="প্রশ্নব্যাঙ্ক PDF (ঐচ্ছিক — না দিলেও প্রতিটি ক্লাসের নিচে প্রশ্নব্যাঙ্ক এক্সাম বাটন থাকবে)"
+              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
               mode="document"
+              storageTarget="supabase"
+              folderHint="qbank"
               mediaId={qbId}
               url={qbUrl}
               altHint={`${lesson.lessonTitle || "Lesson"} question bank`}
-              placeholder="প্রশ্নব্যাঙ্ক PDF লিংক বা ফাইল আপলোড করুন (ঐচ্ছিক)..."
+              placeholder="প্রশ্নব্যাঙ্ক PDF / Drive লিংক (ঐচ্ছিক)..."
               onUploaded={({ id, url }) =>
-                onChange({ ...lesson, questionBank: id, questionBankUrl: url })
+                onChange({ ...lesson, questionBank: id || null, questionBankUrl: url })
               }
               onUrlChange={(url) => updateField("questionBankUrl", url)}
               onClear={() => onChange({ ...lesson, questionBank: null, questionBankUrl: "" })}

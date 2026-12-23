@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Smartphone,
   Send,
+  Cpu,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -26,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Switch } from "@/components/ui/switch"
 import { SafeCourseContent } from "@/components/basic/courses/SafeCourseContent"
+import { AiModelControlPanel } from "./AiModelControlPanel"
 
 interface ChatMessageItem {
   id: string
@@ -333,6 +335,10 @@ export function AiAdminControlClient() {
             <ShieldBan className="w-4 h-4 shrink-0" />
             <span>ব্যান / ব্লক</span>
           </TabsTrigger>
+          <TabsTrigger value="models" className="min-h-10 gap-1.5 text-xs sm:text-sm">
+            <Cpu className="w-4 h-4 shrink-0" />
+            <span>মডেল ও API</span>
+          </TabsTrigger>
           <TabsTrigger value="settings" className="min-h-10 gap-1.5 text-xs sm:text-sm">
             <Settings className="w-4 h-4 shrink-0" />
             <span>কাস্টম ইনস্ট্রাকশন</span>
@@ -342,6 +348,10 @@ export function AiAdminControlClient() {
             <span>SMS রিপোর্ট</span>
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="models">
+          <AiModelControlPanel />
+        </TabsContent>
 
         {/* TAB 1: STUDENT CHATS & QUERIES */}
         <TabsContent value="chats" className="space-y-4">

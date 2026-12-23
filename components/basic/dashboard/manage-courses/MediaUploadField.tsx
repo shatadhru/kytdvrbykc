@@ -13,11 +13,17 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
+import {
+  ClassMaterialPreviewDialog,
+  type PreviewableMaterial,
+} from "@/components/basic/video-player/ClassMaterialPreviewDialog"
 
 interface MediaUploadFieldProps {
   label: string
   accept: string
   mode: "image" | "document"
+  storageTarget?: "cloudinary" | "supabase"
+  folderHint?: string
   mediaId?: string | null
   url: string
   altHint?: string
@@ -32,6 +38,8 @@ export function MediaUploadField({
   label,
   accept,
   mode,
+  storageTarget = "cloudinary",
+  folderHint = "lessons",
   mediaId,
   url,
   altHint,
@@ -45,6 +53,10 @@ export function MediaUploadField({
   const fileRef = useRef<HTMLInputElement | null>(null)
   const [isUploading, setIsUploading] = useState(false)
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null)
+  const [previewItem, setPreviewItem] = useState<PreviewableMaterial | null>(null)
+
+  const isSupabaseUrl = /\/storage\/v1\/object\/public\/class-materials\//i.test(url || "")
+  const isDriveUrl = /drive\.google\.com|docs\.google\.com/i.test(url || "")
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -55,24 +67,43 @@ export function MediaUploadField({
     try {
       const formData = new FormData()
       formData.append("file", file)
-      if (altHint) formData.append("alt", altHint)
+      if (storageTarget === "supabase") {
+        formData.append("folder", folderHint)
+        const res = await fetch("/api/admin/courses/upload-material", {
+          method: "POST",
+          body: formData,
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.success || !data.material?.url) {
+          throw new Error(data.error || "ফাইল আপলোড করা যায়নি।")
+        }
+        setUploadedFilename(data.material.fileName || file.name)
+        onUploaded({
+          id: "",
+          url: String(data.material.url),
+          filename: data.material.fileName || file.name,
+        })
+        toast.success("ফাইল Supabase Storage-এ আপলোড হয়েছে।")
+      } else {
+        if (altHint) formData.append("alt", altHint)
 
-      const res = await fetch("/api/v1/manage/media", {
-        method: "POST",
-        body: formData,
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.success || !data.media) {
-        throw new Error(data.error || "ফাইল আপলোড করা যায়নি।")
+        const res = await fetch("/api/v1/manage/media", {
+          method: "POST",
+          body: formData,
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.success || !data.media) {
+          throw new Error(data.error || "ফাইল আপলোড করা যায়নি।")
+        }
+
+        setUploadedFilename(data.media.filename || file.name)
+        onUploaded({
+          id: String(data.media.id),
+          url: String(data.media.url || ""),
+          filename: data.media.filename || file.name,
+        })
+        toast.success("ফাইল Cloudinary-তে আপলোড হয়েছে।")
       }
-
-      setUploadedFilename(data.media.filename || file.name)
-      onUploaded({
-        id: String(data.media.id),
-        url: String(data.media.url || ""),
-        filename: data.media.filename || file.name,
-      })
-      toast.success("ফাইল Cloudinary-তে আপলোড হয়েছে।")
     } catch (err: any) {
       toast.error(err?.message || "ফাইল আপলোড ব্যর্থ হয়েছে।")
     } finally {
@@ -86,12 +117,45 @@ export function MediaUploadField({
         <Label htmlFor={inputId} className="text-xs font-semibold">
           {label}
         </Label>
-        {mediaId && (
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            Cloudinary যুক্ত
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {isSupabaseUrl ? (
+            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              Supabase Storage যুক্ত
+            </span>
+          ) : isDriveUrl ? (
+            <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400">
+              Google Drive লিংক
+            </span>
+          ) : mediaId ? (
+            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              Cloudinary যুক্ত
+            </span>
+          ) : null}
+          {url && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setPreviewItem({
+                  title: uploadedFilename || altHint || label,
+                  url,
+                  fileName: uploadedFilename,
+                })
+              }
+              className="h-7 px-2 text-[11px] gap-1 text-primary"
+            >
+              <EyeBoldDuotone size={13} />
+              <span>প্রিভিউ</span>
+            </Button>
+          )}
+        </div>
       </div>
+
+      <ClassMaterialPreviewDialog
+        material={previewItem}
+        onClose={() => setPreviewItem(null)}
+      />
 
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <input

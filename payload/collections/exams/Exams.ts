@@ -56,14 +56,25 @@ export const Exams: CollectionConfig = {
     },
     {
       name: 'subject',
-      type: 'select',
+      type: 'text',
       index: true,
-      label: 'বিষয়',
-      options: [
-        { label: 'সমন্বিত / একাধিক বিষয়', value: 'mixed' },
-        ...EXAM_SUBJECTS.map((s) => ({ label: s.label, value: s.value })),
-      ],
+      label: 'বিষয় (Subject Slug)',
       defaultValue: 'chemistry',
+    },
+    {
+      name: 'subjectName',
+      type: 'text',
+      label: 'বিষয়ের নাম (Display Name)',
+    },
+    {
+      name: 'ownerStudent',
+      type: 'relationship',
+      relationTo: 'users',
+      index: true,
+      label: 'ব্যক্তিগত প্র্যাকটিস শিক্ষার্থী (Self-Practice Owner)',
+      admin: {
+        description: 'শিক্ষার্থী নিজে অধ্যায়ভিত্তিক প্র্যাকটিস এক্সাম তৈরি করলে এটি শুধু তার জন্য প্রদর্শিত হবে।',
+      },
     },
     {
       name: 'chapterNumber',

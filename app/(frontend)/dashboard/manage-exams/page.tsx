@@ -53,6 +53,7 @@ interface QuestionDoc {
   id: string
   type: "mcq" | "cq"
   subject: string
+  subjectName?: string
   chapterNumber: number
   topic?: string
   boards?: string[]
@@ -1127,6 +1128,13 @@ export default function AdminManageExamsPage() {
                 <ul className="divide-y divide-border rounded-xl border border-border overflow-hidden">
                   {questions.map((q) => {
                     const checked = Boolean(selectedQMap[q.id])
+                    const optLabels: Record<"a" | "b" | "c" | "d", string> = {
+                      a: "ক",
+                      b: "খ",
+                      c: "গ",
+                      d: "ঘ",
+                    }
+                    const correctKey = (q.correctOption || "").toLowerCase() as "a" | "b" | "c" | "d"
                     return (
                       <li key={q.id}>
                         <button
@@ -1141,21 +1149,101 @@ export default function AdminManageExamsPage() {
                           ) : (
                             <Square className="size-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
                           )}
-                          <div className="min-w-0 flex-1 space-y-1">
+                          <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge variant={q.type === "cq" ? "default" : "secondary"} className="text-[10px]">
                                 {q.type.toUpperCase()}
                               </Badge>
                               <span className="text-[11px] font-medium text-muted-foreground">
-                                {EXAM_SUBJECT_MAP[q.subject] || q.subject} · অধ্যায় {q.chapterNumber}
+                                {q.subjectName || EXAM_SUBJECT_MAP[q.subject] || q.subject} · অধ্যায় {q.chapterNumber}
                               </span>
+                              {q.type === "mcq" && optLabels[correctKey] && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
+                                >
+                                  সঠিক উত্তর: {optLabels[correctKey]}
+                                </Badge>
+                              )}
                               {q.rawSourceTags && (
                                 <span className="text-[11px] text-primary font-medium">{q.rawSourceTags}</span>
                               )}
                             </div>
-                            <div className="text-xs text-foreground leading-relaxed">
-                              <SafeCourseContent content={q.questionText} className="text-xs text-foreground" />
+
+                            {/* Stimulus if present */}
+                            {q.stimulus && (
+                              <div className="rounded-lg bg-muted/50 border border-border/60 px-2.5 py-2 text-xs text-muted-foreground">
+                                <SafeCourseContent content={q.stimulus} className="text-xs text-foreground/90" />
+                              </div>
+                            )}
+
+                            {/* Main Question Text */}
+                            <div className="text-xs sm:text-sm font-medium text-foreground leading-relaxed">
+                              <SafeCourseContent content={q.questionText} className="text-xs sm:text-sm text-foreground" />
                             </div>
+
+                            {/* MCQ Options (ক, খ, গ, ঘ) with Correct Answer Highlighted */}
+                            {q.type === "mcq" && q.options && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                                {(["a", "b", "c", "d"] as const).map((k) => {
+                                  const optVal = q.options?.[k]
+                                  if (!optVal) return null
+                                  const isCorrect = correctKey === k
+                                  return (
+                                    <div
+                                      key={k}
+                                      className={`flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+                                        isCorrect
+                                          ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100 font-semibold"
+                                          : "border-border/70 bg-background/70 text-foreground/90"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`shrink-0 font-bold ${
+                                          isCorrect ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"
+                                        }`}
+                                      >
+                                        ({optLabels[k]})
+                                      </span>
+                                      <div className="min-w-0 flex-1">
+                                        <SafeCourseContent content={optVal} className="text-xs" />
+                                      </div>
+                                      {isCorrect && (
+                                        <CheckCircle2
+                                          className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+
+                            {/* CQ Sub-questions (ক, খ, গ, ঘ) */}
+                            {q.type === "cq" && Array.isArray(q.cqParts) && q.cqParts.length > 0 && (
+                              <div className="space-y-1 pt-0.5 pl-2 border-l-2 border-primary/30">
+                                {q.cqParts.map((part, pIdx) => (
+                                  <div key={`${part.label}-${pIdx}`} className="flex items-start gap-1.5 text-xs text-foreground/90">
+                                    <span className="font-bold text-primary shrink-0">
+                                      {part.label}) [{part.marks}]
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <SafeCourseContent content={part.text || ""} className="text-xs" />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Brief Explanation Preview */}
+                            {q.explanation && (
+                              <div className="text-[11px] text-muted-foreground bg-muted/35 rounded-md px-2.5 py-1.5 line-clamp-2">
+                                <span className="font-semibold text-foreground/80">ব্যাখ্যা: </span>
+                                <SafeCourseContent content={q.explanation} className="inline text-[11px] text-muted-foreground" />
+                              </div>
+                            )}
+
                             {Array.isArray(q.images) && q.images.length > 0 && (
                               <div className="flex flex-wrap gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
                                 {q.images.map((im, imIdx) => (

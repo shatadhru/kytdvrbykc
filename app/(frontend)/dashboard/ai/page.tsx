@@ -120,6 +120,7 @@ export default function DashboardAIPage() {
   const [ragCatalog, setRagCatalog] = useState<RagSubjectOption[]>([])
   const [ragSubject, setRagSubject] = useState<string>("")
   const [ragChapter, setRagChapter] = useState<string>("")
+  const [chapterPickerExpanded, setChapterPickerExpanded] = useState<boolean>(false)
   const isChapterSelected = Boolean(ragSubject && ragChapter)
   const [sessions, setSessions] = useState<SavedSessionItem[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -671,72 +672,140 @@ export default function DashboardAIPage() {
           />
         )}
 
-        {/* Mandatory Syllabus Subject & Chapter RAG Selector Bar */}
-        <div
-          className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 shrink-0 ${
-            isChapterSelected
-              ? "border-emerald-500/35 bg-emerald-500/5"
-              : "border-amber-500/50 bg-amber-500/10"
-          }`}
-        >
-          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-none sm:w-56">
-            <label htmlFor="rag-subject-select" className="text-xs font-bold text-foreground shrink-0">
-              বিষয় *
-            </label>
-            <Select
-              value={ragSubject}
-              onValueChange={(val) => {
-                if (!val) return
-                setRagSubject(val)
-                setRagChapter("")
-                setFileError(null)
-              }}
-            >
-              <SelectTrigger id="rag-subject-select" className="h-9 text-xs bg-background">
-                <SelectValue placeholder="বিষয় নির্বাচন করুন..." />
-              </SelectTrigger>
-              <SelectContent>
-                {ragCatalog.map((s) => (
-                  <SelectItem key={s.key} value={s.key}>
-                    {s.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        {/* Mandatory Syllabus Subject & Chapter RAG Selector Bar (Mobile-First) */}
+        {(() => {
+          const activeSubjObj = ragCatalog.find((s) => s.key === ragSubject)
+          const activeChapObj = activeSubjObj?.chapters.find((c) => String(c.number) === ragChapter)
+          const showCompactMobile = isChapterSelected && !chapterPickerExpanded
 
-          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:w-64">
-            <label htmlFor="rag-chapter-select" className="text-xs font-bold text-foreground shrink-0">
-              অধ্যায় *
-            </label>
-            <Select
-              value={ragChapter}
-              disabled={!ragSubject}
-              onValueChange={(v) => {
-                if (!v) return
-                setRagChapter(v)
-                setFileError(null)
-              }}
+          return (
+            <div
+              className={`rounded-xl border px-3 py-2.5 shrink-0 transition-colors ${
+                isChapterSelected
+                  ? "border-emerald-500/35 bg-emerald-500/5"
+                  : "border-amber-500/50 bg-amber-500/10"
+              }`}
             >
-              <SelectTrigger id="rag-chapter-select" className="h-9 text-xs bg-background">
-                <SelectValue placeholder={ragSubject ? "অধ্যায় নির্বাচন করুন..." : "আগে বিষয় বেছে নিন"} />
-              </SelectTrigger>
-              <SelectContent>
-                {(ragCatalog.find((s) => s.key === ragSubject)?.chapters || []).map((ch) => (
-                  <SelectItem key={ch.number} value={String(ch.number)}>
-                    অধ্যায় {ch.number}: {ch.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+              {/* Compact summary bar on mobile when both subject & chapter are selected */}
+              {showCompactMobile && (
+                <div className="flex sm:hidden items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="size-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">
+                        {activeSubjObj?.label || ragSubject}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        অধ্যায় {ragChapter}{activeChapObj?.name ? `: ${activeChapObj.name}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setChapterPickerExpanded(true)}
+                    className="min-h-9 px-2.5 text-xs shrink-0"
+                  >
+                    পরিবর্তন
+                  </Button>
+                </div>
+              )}
 
-          {!isChapterSelected && (
-            <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-              চ্যাট করতে বিষয় ও অধ্যায় সিলেক্ট করা বাধ্যতামূলক
-            </span>
-          )}
-        </div>
+              {/* Full responsive grid (always shown on sm+, or on mobile when not selected / expanded) */}
+              <div className={showCompactMobile ? "hidden sm:block space-y-2" : "space-y-2.5"}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1 min-w-0">
+                    <label
+                      htmlFor="rag-subject-select"
+                      className="block text-[11px] font-bold text-foreground"
+                    >
+                      বিষয় <span className="text-destructive">*</span>
+                    </label>
+                    <Select
+                      value={ragSubject}
+                      onValueChange={(val) => {
+                        if (!val) return
+                        setRagSubject(val)
+                        setRagChapter("")
+                        setFileError(null)
+                      }}
+                    >
+                      <SelectTrigger
+                        id="rag-subject-select"
+                        className="w-full min-h-11 sm:min-h-9 text-xs sm:text-sm bg-background"
+                      >
+                        <SelectValue placeholder="বিষয় নির্বাচন করুন..." />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        {ragCatalog.map((s) => (
+                          <SelectItem key={s.key} value={s.key} className="min-h-10 sm:min-h-8 text-xs sm:text-sm">
+                            {s.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1 min-w-0">
+                    <label
+                      htmlFor="rag-chapter-select"
+                      className="block text-[11px] font-bold text-foreground"
+                    >
+                      অধ্যায় <span className="text-destructive">*</span>
+                    </label>
+                    <Select
+                      value={ragChapter}
+                      disabled={!ragSubject}
+                      onValueChange={(v) => {
+                        if (!v) return
+                        setRagChapter(v)
+                        setChapterPickerExpanded(false)
+                        setFileError(null)
+                      }}
+                    >
+                      <SelectTrigger
+                        id="rag-chapter-select"
+                        className="w-full min-h-11 sm:min-h-9 text-xs sm:text-sm bg-background"
+                      >
+                        <SelectValue placeholder={ragSubject ? "অধ্যায় নির্বাচন করুন..." : "আগে বিষয় বেছে নিন"} />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72 max-w-[calc(100vw-2rem)]">
+                        {(activeSubjObj?.chapters || []).map((ch) => (
+                          <SelectItem
+                            key={ch.number}
+                            value={String(ch.number)}
+                            className="min-h-10 sm:min-h-8 text-xs sm:text-sm"
+                          >
+                            অধ্যায় {ch.number}: {ch.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {!isChapterSelected ? (
+                  <p className="text-[11px] sm:text-xs font-semibold text-amber-800 dark:text-amber-300 leading-snug">
+                    চ্যাট করতে বিষয় ও অধ্যায় সিলেক্ট করা বাধ্যতামূলক
+                  </p>
+                ) : (
+                  <div className="flex sm:hidden justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setChapterPickerExpanded(false)}
+                      className="h-8 text-xs text-emerald-700 dark:text-emerald-300"
+                    >
+                      সম্পন্ন
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })()}
 
         {/* Chat Messages Area */}
         <div

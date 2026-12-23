@@ -23,6 +23,7 @@ import {
   DELOWAR_SIR_SYSTEM_PROMPT,
   detectConfusionLevel,
 } from '@/lib/ai/delowarSirPrompt'
+import { getDelowarStyleAugmentation } from '@/lib/ai/delowarSirStyleBank'
 import {
   buildRagContextBlock,
   embedRagQuery,
@@ -773,8 +774,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Inject chapter-matched real-class analogies, trap alerts, quotes & verified YouTube links
+    const styleAugmentation = getDelowarStyleAugmentation({
+      subject: ragSubject,
+      chapter: ragChapter,
+      query: userMessage,
+    })
+
     const fullSystemInstruction =
-      `${DELOWAR_SIR_SYSTEM_PROMPT}${confusionBlock}${ragContextSection}
+      `${DELOWAR_SIR_SYSTEM_PROMPT}${styleAugmentation}${confusionBlock}${ragContextSection}
 
 ### ৫. প্ল্যাটফর্ম ও LMS নিয়মাবলি (শিক্ষার্থী: ${studentName})
 কখনোই শিক্ষার্থীর ইমেইল, ফোন, ভিডিও লিংক, গুগল ড্রাইভ লিংক, বা ব্যক্তিগত তথ্য চাইবে না বা প্রকাশ করবে না।

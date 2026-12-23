@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { detectConfusionLevel } from '../payload/lib/ai/delowarSirPrompt'
+import { getDelowarStyleAugmentation } from '../payload/lib/ai/delowarSirStyleBank'
 import { extractMoodTag, parseAssistantReply } from '../payload/lib/ai/parseReplyTags'
 import {
   canRecordAnswer,
@@ -50,6 +51,16 @@ describe('Delowar Sir Mood & Confusion Escalation', () => {
   it('sets proud mood when student understands', () => {
     const res = detectConfusionLevel([], 'বুঝেছি স্যার, দারুণ মজা পাইছি!')
     expect(res.suggestedMood).toBe('proud')
+  })
+
+  it('injects authentic Delowar Sir chapter analogies, trap alerts, and video links', () => {
+    const ch2 = getDelowarStyleAugmentation({ subject: 'physics', chapter: 2, query: 'সমত্বরণ সূত্র' })
+    expect(ch2).toContain('চুম্মাওয়ালা সূত্র')
+    expect(ch2).toContain('youtube.com/watch?v=')
+
+    const ch5ByKeyword = getDelowarStyleAugmentation({ subject: null, chapter: null, query: 'প্লবতা ও আর্কিমিডিসের সূত্র কী?' })
+    expect(ch5ByKeyword).toContain('পেন্সিল হিল জুতা')
+    expect(ch5ByKeyword).toContain('cm² → m²')
   })
 })
 
